@@ -1,0 +1,2 @@
+# Negative test for "parking": a group of six crossing the lot (brief, section 2).
+file '../../data/samples/2018-03-05.10-25-00.10-30-00.school.G424.r13.avi'

@@ -1,0 +1,2 @@
+# Camera "entrance" (brief, section 2).
+file '../../data/samples/2018-03-07.16-50-06.16-55-06.school.G300.r13.avi'

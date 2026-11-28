@@ -1,0 +1,196 @@
+# Client brief: Oakfield Campus perimeter alerts
+
+> This is a fictional brief written in the style of real small-business
+> requests for CCTV analytics. The site, the client and the thresholds are
+> invented; the footage is real and comes from the public
+> [MEVA dataset](https://mevadata.org) (CC BY 4.0). The brief is the single
+> source of truth for zones, rules and acceptance tests in this repository.
+
+## 1. Who we are and what we need
+
+Oakfield Campus is a small training campus: a few office buildings, a
+workshop with a service yard, a parking lot and a visitor waiting room.
+We have about 30 IP cameras (RTSP, 1080p) recorded by an NVR and one security
+officer per shift. Nobody watches 30 live tiles, so incidents are found the
+next day, if at all.
+
+We want a box in the server room that watches a handful of cameras and sends
+a short video clip to our Telegram group when something that matters happens.
+We do not want a new NVR, a cloud subscription or a web dashboard. We want
+fewer, better alerts.
+
+Constraints we care about:
+
+- Cameras stay where they are. No new cameras, no re-cabling. The box takes
+  the existing RTSP streams.
+- Alerts go to a Telegram group the officer already reads on the phone.
+- Video must not leave the building except as the short alert clips.
+- One alert per incident. If the system pings us every second while a car
+  sits at the gate, we will mute it within a day.
+- Cameras used for rules are fixed. If someone moves a camera, we want to be
+  told, not to receive wrong alerts.
+
+## 2. Cameras in scope
+
+Four cameras for the pilot. Names are ours; the clip column tells which MEVA
+recording stands in for each camera during development.
+
+| Camera id | Location | View | Stand-in footage (MEVA) |
+|---|---|---|---|
+| `yard` | Workshop service yard | Top-down on two garage doors, a loading apron in front of them, a staff door in a niche to the right, a road along the bottom of the frame | `2018-03-05.10-25-00.10-30-00.hospital.G301`, `2018-03-05.10-30-00.10-35-00.hospital.G301` |
+| `parking` | Main parking lot | Wide view across two rows of parked cars, lot entrance on the right | `2018-03-07.16-50-06.16-55-06.school.G424` |
+| `entrance` | Building A main entrance | Looking down on the entrance door, the wheelchair ramp and the path leading away from it; a bare tree in the foreground | `2018-03-07.16-50-06.16-55-06.school.G300` |
+| `waiting` | Visitor waiting room | Indoor, ceiling corner view of benches and the entrance door | `2018-03-07.16-50-00.16-55-00.bus.G331` |
+
+Extra footage kept for negative tests (same cameras, other days):
+
+| Purpose | Clip |
+|---|---|
+| `yard`, staff member smoking in the door niche for two minutes, must not alert; camera angle differs slightly from the pilot clips, must trigger the "view changed" check | `2018-03-07.16-50-07.16-55-07.hospital.G301` |
+| `parking`, group of six people crossing the lot, one car arriving | `2018-03-05.10-25-00.10-30-00.school.G424` |
+
+## 3. Zones
+
+A zone is a polygon drawn on the camera image. A line is a segment with a
+direction. Exact pixel coordinates live in `configs/site.json`; this section
+says what each zone means so that whoever redraws it knows the intent.
+
+### `yard`
+
+- **Zone `apron`**: the concrete area directly in front of the two garage
+  doors, from the wall to roughly the edge of the lawn. Excludes the staff
+  door niche on the right and the road at the bottom of the frame.
+- **Zone `niche`**: the recessed staff door. Used only to document the
+  exclusion; no rules attach to it.
+
+### `parking`
+
+- **Line `lot_entrance`**: across the driveway on the right edge of the lot,
+  direction "in" towards the parked rows.
+- **Zone `rows`**: the two rows of parked cars and the lane between them.
+
+### `entrance`
+
+- **Zone `ramp`**: the landing in front of the door plus the ramp, down to
+  where the path meets the lawn.
+- **Line `door`**: across the doorway, direction "out" towards the ramp.
+
+### `waiting`
+
+- **Zone `seating`**: the floor area with benches, excluding the doorway.
+
+## 4. Rules
+
+All thresholds are configurable in `site.json`; the values below are what we
+want for the pilot.
+
+| Id | Camera | Rule | Threshold | Alert text (example) |
+|---|---|---|---|---|
+| R1 | `yard` | A person or vehicle enters `apron` | immediate, after the track is at least 1 s old | "Yard: vehicle at the garage doors" |
+| R2 | `yard` | A vehicle stays inside `apron` | longer than 60 s | "Yard: vehicle waiting at the gate for 1 min" |
+| R3 | `parking` | A vehicle crosses `lot_entrance` | per crossing, counted in both directions | no alert; counts go to the daily summary |
+| R4 | `parking` | A person stays inside `rows` | longer than 45 s | "Parking: person between cars for 45 s" |
+| R5 | `entrance` | A person stays inside `ramp` | longer than 90 s | "Entrance A: person at the door for 90 s" |
+| R6 | `entrance` | A person crosses `door` | per crossing, both directions | no alert; counts go to the daily summary |
+| R7 | `waiting` | More than N people inside `seating` | N = 6, sustained for 30 s | "Waiting room: 7 people, over the limit" |
+| R8 | `waiting` | Occupancy drops back below N | sustained for 60 s after R7 | "Waiting room: back to normal (4 people)" |
+
+Rule behaviour that applies to every rule:
+
+- **One alert per episode.** An episode starts when the condition becomes
+  true and ends when it has been false for the release time (default 30 s).
+  Re-entering within the release time does not create a new alert.
+- **Cooldown.** After an alert, the same rule on the same zone is silent for
+  60 s even if a new episode starts.
+- **Debounce.** A track has to exist for at least 1 s (configurable) before
+  it can trigger anything, to ignore one-frame detections.
+- **Anchor point.** "Inside a zone" is decided by the bottom centre of the
+  bounding box (the feet or the wheels), not the box centre.
+- **Schedule (optional).** A rule can be limited to a time window, for
+  example 18:00 to 07:00. For the pilot all rules are active around the
+  clock so that the daytime footage exercises them.
+
+## 5. Alerts
+
+Every alert is one Telegram message to the configured group:
+
+- a video clip of about 5 s: 2 s before the trigger, 3 s after, with the
+  zone and the triggering box drawn on it;
+- a caption: camera name, rule text, local time, and for dwell rules the
+  measured duration;
+- alerts are queued if Telegram is unreachable and sent when the connection
+  is back, oldest first; a burst of more than 10 queued alerts is collapsed
+  into one summary message plus the 3 most recent clips.
+
+## 6. Health alerts
+
+- **Camera offline.** No decodable frames from a camera for 60 s: send
+  "Camera `yard` is offline since 14:02". When frames resume: "Camera `yard`
+  is back online (offline for 7 min)". Repeat the offline reminder at most
+  once per hour while it lasts.
+- **Camera view changed.** Every 30 s compare the current frame with the
+  reference frame saved when the zones were drawn. If the scene has shifted
+  by more than the configured threshold, or the frame is covered or out of
+  focus: send "Camera `yard`: view has changed" with the reference and the
+  current frame side by side, and pause the rules on that camera until the
+  view matches the reference again or an operator re-arms it.
+- **Box health.** If the process restarts, send one message after it comes
+  back with the uptime before the restart.
+
+## 7. Daily summary
+
+At 07:00 local time (configurable) send one message with yesterday's numbers:
+
+- `parking`: vehicles in, vehicles out (R3);
+- `entrance`: people out, people in (R6);
+- per camera: number of alerts by rule, minutes offline;
+- for the box: uptime, average FPS per camera, disk used by clips.
+
+Counts and events are stored locally in SQLite so the summary can be rebuilt
+and so that we can export the history later.
+
+## 8. Hardware and performance
+
+- Development runs on a laptop with an NVIDIA RTX 3050 (4 GB). The field box
+  will be an NVIDIA Jetson or a small PC with a GPU; the code must not assume
+  more than 4 GB of GPU memory.
+- Four 1080p streams at 25 to 30 FPS in. Each stream is processed at 10 FPS
+  or better after decoding; dropping frames is fine, falling behind is not.
+- From the moment a rule fires to the Telegram message: under 10 s on a
+  normal connection.
+- 12 hours of continuous operation on four streams with no growth in memory
+  use and no restarts.
+- Clips are kept for 7 days or up to 5 GB, whichever comes first, oldest
+  deleted first. The box must never fill its disk.
+- Configuration lives in one `site.json`; secrets (Telegram token) in the
+  environment. Editing `site.json` and restarting the service is the only
+  procedure we need for changing zones or thresholds.
+
+## 9. Acceptance on the stand-in footage
+
+Timestamps are offsets inside the clip, give or take 10 s. These are the
+events the pilot must produce, and the ones it must not.
+
+| Camera, clip | Expected | Must not happen |
+|---|---|---|
+| `yard`, `2018-03-05.10-25-00` | R1 fires once when the white minivan enters `apron` around 03:30; R2 fires once around 04:30 while it waits for the door | no second R1 while the van stands still; no alert for the parked car on the right |
+| `yard`, `2018-03-05.10-30-00` | nothing after the door closes at about 00:50 | no alerts for the whole remaining 4 min |
+| `yard`, `2018-03-07.16-50-07` | "view changed" health alert; rules paused | no R1 for the person in the door niche |
+| `parking`, `2018-03-07.16-50-06` | R3 counts one vehicle in around 04:50; R4 fires if any person stays in `rows` longer than 45 s (two candidates at 01:30-01:50 and 02:20-02:40, to be confirmed by measurement) | no R4 for people walking straight through |
+| `entrance`, `2018-03-07.16-50-06` | R6 counts about 12 people out in the first 40 s; one more at about 03:00 | no R5: nobody stays 90 s; no alerts from the tree branches in the empty 3 min |
+| `waiting`, `2018-03-07.16-50-00` | R7 fires if the headcount in `seating` exceeds 6 for 30 s (the room has 5 to 8 people; the exact result is part of the test) | R7 must not flap: at most one R7/R8 pair per 5 min clip |
+
+Health checks on the stand:
+
+- Stop the `yard` stream for 90 s: one offline alert after 60 s, one back
+  online alert after the stream returns.
+- Replace the `yard` stream with the 2018-03-07 clip: one "view changed"
+  alert within 60 s, no R1/R2 while it plays.
+
+## 10. Out of scope for the pilot
+
+- Face recognition, licence plates, identification of any kind.
+- Recording. The NVR keeps doing that.
+- Night and infrared footage. Pilot cameras are indoor or daylight; night
+  performance is to be measured, not promised.
+- Any web interface. Telegram and `site.json` are the interface.

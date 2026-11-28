@@ -159,3 +159,6 @@ tempCodeRunnerFile.py
 
 # data
 data/
+
+# local tools (MediaMTX binary), fetched by scripts/get_mediamtx.sh
+.tools/

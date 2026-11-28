@@ -1,0 +1,54 @@
+# MediaMTX configuration that emulates the four pilot cameras of the brief
+# (docs/requirements.md, section 2) from MEVA clips, plus two extra clips for
+# negative tests. Start it from the repository root with `make streams`.
+#
+# Each camera is an ffmpeg process (scripts/publish_stream.sh) that reads
+# data/streams/<camera>.mkv (built by scripts/build_streams.sh), plays it at
+# real-time speed, loops it forever and publishes it here without re-encoding.
+# For cambox the result is indistinguishable from a real RTSP camera:
+#
+#   rtsp://localhost:8554/yard      rtsp://localhost:8554/entrance
+#   rtsp://localhost:8554/parking   rtsp://localhost:8554/waiting
+#
+# The same streams can be watched in a browser (WebRTC) at
+# http://localhost:8889/<camera> or as HLS at http://localhost:8888/<camera>.
+
+logLevel: info
+
+rtsp: yes
+rtspAddress: :8554
+hls: yes
+hlsAddress: :8888
+webrtc: yes
+webrtcAddress: :8889
+rtmp: no
+srt: no
+moq: no
+api: no
+metrics: no
+pprof: no
+playback: no
+
+pathDefaults:
+  # If an ffmpeg publisher dies, start it again.
+  runOnInitRestart: yes
+  runOnDemandRestart: yes
+  # On-demand clips stop 10 s after the last viewer leaves.
+  runOnDemandCloseAfter: 10s
+
+paths:
+  # Pilot cameras: always on, like real cameras.
+  yard:
+    runOnInit: scripts/publish_stream.sh
+  parking:
+    runOnInit: scripts/publish_stream.sh
+  entrance:
+    runOnInit: scripts/publish_stream.sh
+  waiting:
+    runOnInit: scripts/publish_stream.sh
+
+  # Negative-test footage: published only while somebody is reading it.
+  yard_smoker:
+    runOnDemand: scripts/publish_stream.sh
+  parking_group:
+    runOnDemand: scripts/publish_stream.sh
