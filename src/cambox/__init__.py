@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from cambox!")
+"""cambox: zone-based alerts from RTSP cameras."""

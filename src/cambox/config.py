@@ -27,8 +27,12 @@ class Telegram(BaseModel):
 class SiteConfig(BaseModel):
     site_name: str
     cameras: list[Camera] = Field(min_length=1)
-    telegram: Telegram
+    # Optional for now so that the development stand runs without a bot.
+    telegram: Telegram | None = None
     offline_after_seconds: int = 60
+    # Frames per second taken from each camera for processing. The cameras
+    # deliver 25-30, the rest is dropped (brief, section 8).
+    processing_fps: float = Field(default=10, gt=0)
 
     @model_validator(mode="after")
     def unique_camera_ids(self):

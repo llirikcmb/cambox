@@ -1,7 +1,7 @@
 [project]
 name = "cambox"
 version = "0.1.0"
-description = "Add your description here"
+description = "Turns existing RTSP cameras into zone-based alerts with short clips in Telegram"
 readme = "README.md"
 authors = [
     { name = "Kirill Kolmakov", email = "llirikcmb@gmail.com" }
@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-cambox = "cambox:main"
+cambox = "cambox.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.12.23,<0.13.0"]

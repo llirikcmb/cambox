@@ -17,4 +17,10 @@ streams-build: ## remux the MEVA clips into loopable data/streams/*.mkv
 streams: $(MEDIAMTX) streams-build ## run the RTSP camera emulator on :8554 (Ctrl+C stops it)
 	$(MEDIAMTX) configs/mediamtx.yml
 
-.PHONY: help mediamtx streams-build streams
+debug: ## run cambox on the stand, debug video at http://localhost:8889/debug/<camera>
+	uv run cambox run --site configs/site.json --debug
+
+test: ## run the test suite
+	uv run pytest -q
+
+.PHONY: help mediamtx streams-build streams debug test

@@ -1,0 +1,10 @@
+{
+  "site_name": "Oakfield Campus (development stand)",
+  "processing_fps": 10,
+  "cameras": [
+    { "id": "yard",     "rtsp_url": "rtsp://localhost:8554/yard" },
+    { "id": "parking",  "rtsp_url": "rtsp://localhost:8554/parking" },
+    { "id": "entrance", "rtsp_url": "rtsp://localhost:8554/entrance" },
+    { "id": "waiting",  "rtsp_url": "rtsp://localhost:8554/waiting" }
+  ]
+}

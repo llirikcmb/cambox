@@ -52,3 +52,7 @@ paths:
     runOnDemand: scripts/publish_stream.sh
   parking_group:
     runOnDemand: scripts/publish_stream.sh
+
+  # Debug output of `cambox run --debug`: cambox publishes debug/<camera>
+  # here, you watch it at http://localhost:8889/debug/<camera>.
+  '~^debug/[a-z_]+$':
