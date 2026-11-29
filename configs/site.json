@@ -17,7 +17,8 @@
             [832, 678],
             [1427, 751],
             [1391, 1075]
-          ]
+          ],
+          "watch": ["person", "vehicle"]
         }
       ]
     },
@@ -25,6 +26,7 @@
       "id": "parking",
       "rtsp_url": "rtsp://localhost:8554/parking",
       "reference_frame": "configs/reference/parking.jpg",
+      "imgsz": 1280,
       "lines": [
         {
           "name": "lot_entrance",
@@ -45,7 +47,8 @@
             [1907, 410],
             [1903, 1071],
             [10, 1062]
-          ]
+          ],
+          "watch": ["person"]
         }
       ]
     },
@@ -67,7 +70,8 @@
             [1378, 1066],
             [708, 1063],
             [337, 1071]
-          ]
+          ],
+          "watch": ["person"]
         }
       ],
       "lines": [
@@ -94,7 +98,8 @@
             [380, 378],
             [921, 201],
             [1916, 392]
-          ]
+          ],
+          "watch": ["person"]
         }
       ]
     }

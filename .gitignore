@@ -162,3 +162,6 @@ data/
 
 # local tools (MediaMTX binary), fetched by scripts/get_mediamtx.sh
 .tools/
+
+# detector weights, downloaded on first run
+models/

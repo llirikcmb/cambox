@@ -21,6 +21,17 @@ Point = tuple[Coord, Coord]
 class Zone(BaseModel):
     name: str
     polygon: list[Point] = Field(min_length=3)
+    # Object kinds this zone watches: "person", "vehicle" or both. Only
+    # these are counted as inside and get a dwell timer.
+    watch: list[str] = ["person", "vehicle"]
+    # Dwell timer tolerance. `grace_seconds`: how long a track may be missing
+    # before its stay ends. Handover: a new track of the same kind that shows
+    # up within `handover_seconds` and `handover_px` of where a track was
+    # lost continues that track's timer (the tracker lost the person behind
+    # a parked car and gave them a new id).
+    grace_seconds: float = Field(default=1.5, ge=0)
+    handover_seconds: float = Field(default=5.0, ge=0)
+    handover_px: int = Field(default=100, ge=0)
 
 
 class Line(BaseModel):
@@ -43,6 +54,9 @@ class Camera(BaseModel):
     rtsp_url: str
     # Frame the zones were drawn on; also the baseline for the "view changed" check.
     reference_frame: str | None = None
+    # Detector input size for this camera; overrides detector.imgsz. Distant
+    # objects (parking) may need 1280 at the price of ~4x inference time.
+    imgsz: int | None = Field(default=None, ge=320)
     zones: list[Zone] = []
     lines: list[Line] = []
 
@@ -59,9 +73,38 @@ class Telegram(BaseModel):
     bot_token_env: str = "TELEGRAM_BOT_TOKEN"
 
 
+class DetectorConfig(BaseModel):
+    """YOLO detector shared by all cameras."""
+
+    model: str = "models/yolo11n.pt"  # downloaded by ultralytics if missing
+    imgsz: int = Field(default=640, ge=320)
+    # Low on purpose: ByteTrack starts tracks only above new_track_thresh
+    # (0.25) and uses the weak detections to keep existing tracks alive.
+    conf: float = Field(default=0.1, gt=0, lt=1)
+    half: bool = True  # FP16 on GPU
+    device: str = "auto"  # "auto", "cpu", "0", ...
+    # COCO class ids kept: person, bicycle, car, motorcycle, bus, truck
+    classes: list[int] = [0, 1, 2, 3, 5, 7]
+
+
+class TrackerConfig(BaseModel):
+    """ByteTrack settings (ultralytics implementation), one tracker per camera."""
+
+    track_high_thresh: float = 0.25
+    track_low_thresh: float = 0.1
+    new_track_thresh: float = 0.25
+    track_buffer: int = (
+        80  # frames a lost track is kept, at processing_fps (8 s at 10 fps)
+    )
+    match_thresh: float = 0.8
+    fuse_score: bool = True
+
+
 class SiteConfig(BaseModel):
     site_name: str
     cameras: list[Camera] = Field(min_length=1)
+    detector: DetectorConfig = DetectorConfig()
+    tracker: TrackerConfig = TrackerConfig()
     # Optional for now so that the development stand runs without a bot.
     telegram: Telegram | None = None
     offline_after_seconds: int = 60

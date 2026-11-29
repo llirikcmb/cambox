@@ -1,24 +1,51 @@
 """Drawing of the debug picture.
 
 `draw_shapes` paints the zones and lines of a camera; it is shared by the
-zone editor and the debug output. `draw_hud` adds the one-line status.
-Boxes, track ids and rule timers will be added once the pipeline produces
-them.
+zone editor and the debug output. With a `FrameInfo` it also shows zone
+occupancy, line counters and highlights a line that was just crossed.
+`draw_tracks` adds the tracked boxes with ids and anchor points, flashing
+the one that triggered an event, `draw_hud` the one-line status and
+`draw_event_log` the last crossings. Rule timers will follow with the rules.
 """
 
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
 
 from cambox.config import Camera, Line, Zone
+from cambox.detect import Track
+from cambox.rules import Crossing
 
 _FONT = cv2.FONT_HERSHEY_SIMPLEX
 ZONE_COLOR = (0, 200, 255)  # BGR: amber
 LINE_COLOR = (255, 160, 0)  # BGR: blue
 HIGHLIGHT = (0, 255, 0)
+TRACK_COLORS = {"person": (80, 220, 80), "bicycle": (200, 200, 80)}  # others: vehicles
+VEHICLE_COLOR = (80, 120, 255)
+FLASH = (255, 255, 255)
+
+
+@dataclass
+class FrameInfo:
+    """Everything the debug picture shows besides the frame itself."""
+
+    tracks: list[Track] = field(default_factory=list)
+    fps: float = 0.0
+    infer_ms: float = 0.0
+    line_counts: dict[str, dict[str, int]] = field(
+        default_factory=dict
+    )  # line -> label -> n
+    zone_counts: dict[str, int] = field(default_factory=dict)  # zone -> tracks inside
+    recent: list[tuple[float, Crossing]] = field(default_factory=list)
+    dwell: dict[int, list[tuple[str, float]]] = field(
+        default_factory=dict
+    )  # track -> [(zone, s)]  # (wall time, event)
+    flash_seconds: float = 1.0
+    log_seconds: float = 8.0
 
 
 def _label(
@@ -30,7 +57,13 @@ def _label(
     cv2.putText(img, text, (x + 4, y - 3), _FONT, 0.6, color, 2, cv2.LINE_AA)
 
 
-def draw_zone(img: np.ndarray, zone: Zone, color=ZONE_COLOR, fill: bool = True) -> None:
+def draw_zone(
+    img: np.ndarray,
+    zone: Zone,
+    color=ZONE_COLOR,
+    fill: bool = True,
+    count: int | None = None,
+) -> None:
     pts = np.array(zone.polygon, dtype=np.int32)
     if fill:
         layer = img.copy()
@@ -39,11 +72,20 @@ def draw_zone(img: np.ndarray, zone: Zone, color=ZONE_COLOR, fill: bool = True) 
     cv2.polylines(
         img, [pts], isClosed=True, color=color, thickness=2, lineType=cv2.LINE_AA
     )
-    _label(img, zone.name, (int(pts[:, 0].min()), int(pts[:, 1].min())), color)
+    text = zone.name if count is None else f"{zone.name}: {count}"
+    _label(img, text, (int(pts[:, 0].min()), int(pts[:, 1].min())), color)
 
 
-def draw_line(img: np.ndarray, line: Line, color=LINE_COLOR) -> None:
+def draw_line(
+    img: np.ndarray,
+    line: Line,
+    color=LINE_COLOR,
+    counts: dict[str, int] | None = None,
+    flash: bool = False,
+) -> None:
     a, b = np.array(line.a, float), np.array(line.b, float)
+    if flash:
+        cv2.line(img, line.a, line.b, FLASH, 9, cv2.LINE_AA)
     cv2.line(img, line.a, line.b, color, 3, cv2.LINE_AA)
     # Arrow for the forward direction: left-hand normal of a->b.
     d = b - a
@@ -61,33 +103,117 @@ def draw_line(img: np.ndarray, line: Line, color=LINE_COLOR) -> None:
         cv2.LINE_AA,
         tipLength=0.4,
     )
-    _label(
-        img,
-        f"{line.name} ({line.forward} ->)",
-        (int(min(a[0], b[0])), int(min(a[1], b[1]))),
-        color,
-    )
+    text = f"{line.name} ({line.forward} ->)"
+    if counts is not None:
+        text = (
+            f"{line.name}  {line.forward} {counts.get(line.forward, 0)}"
+            f"  {line.backward} {counts.get(line.backward, 0)}"
+        )
+    _label(img, text, (int(min(a[0], b[0])), int(min(a[1], b[1]))), color)
 
 
-def draw_shapes(img: np.ndarray, camera: Camera, skip: str | None = None) -> None:
-    """Draw every zone and line of the camera in place, except the one named `skip`."""
+def draw_shapes(
+    img: np.ndarray,
+    camera: Camera,
+    skip: str | None = None,
+    info: FrameInfo | None = None,
+) -> None:
+    """Draw every zone and line of the camera in place, except the one named `skip`.
+
+    With `info`, zone labels carry the occupancy, line labels the counters,
+    and a line that was just crossed is highlighted.
+    """
+    flashing = set()
+    if info is not None:
+        now = time.monotonic()
+        flashing = {ev.line for ts, ev in info.recent if now - ts < info.flash_seconds}
     for zone in camera.zones:
         if zone.name != skip:
-            draw_zone(img, zone)
+            draw_zone(
+                img, zone, count=info.zone_counts.get(zone.name) if info else None
+            )
     for line in camera.lines:
         if line.name != skip:
-            draw_line(img, line)
+            draw_line(
+                img,
+                line,
+                counts=info.line_counts.get(line.name) if info else None,
+                flash=line.name in flashing,
+            )
 
 
-def draw_hud(img: np.ndarray, camera_id: str, fps: float) -> None:
-    text = f"{camera_id}  {fps:4.1f} fps  {time.strftime('%H:%M:%S')}"
+def draw_tracks(
+    img: np.ndarray,
+    tracks: list[Track],
+    flash_ids: dict[int, str] | None = None,
+    dwell: dict[int, list[tuple[str, float]]] | None = None,
+) -> None:
+    flash_ids = flash_ids or {}
+    dwell = dwell or {}
+    for t in tracks:
+        color = TRACK_COLORS.get(t.label, VEHICLE_COLOR)
+        x1, y1, x2, y2 = t.xyxy
+        if t.id in flash_ids:
+            cv2.rectangle(img, (x1 - 4, y1 - 4), (x2 + 4, y2 + 4), FLASH, 6)
+            cv2.putText(
+                img,
+                flash_ids[t.id].upper(),
+                (x1, y2 + 36),
+                _FONT,
+                1.2,
+                FLASH,
+                3,
+                cv2.LINE_AA,
+            )
+        cv2.rectangle(img, (x1, y1), (x2, y2), color, 2)
+        cv2.circle(img, t.anchor, 5, color, -1, cv2.LINE_AA)
+        _label(img, f"#{t.id} {t.label} {t.conf:.2f}", (x1, max(y1, 20)), color)
+        # Dwell time per zone, under the bottom-left corner of the box.
+        for i, (zone, seconds) in enumerate(dwell.get(t.id, [])):
+            _label(img, f"{zone} {seconds:.0f} s", (x1, y2 + 24 + 26 * i), ZONE_COLOR)
+
+
+def draw_hud(
+    img: np.ndarray,
+    camera_id: str,
+    fps: float,
+    infer_ms: float = 0.0,
+    n_tracks: int = 0,
+) -> None:
+    text = f"{camera_id}  {fps:4.1f} fps  det {infer_ms:4.1f} ms  tracks {n_tracks}  {time.strftime('%H:%M:%S')}"
     (w, h), _ = cv2.getTextSize(text, _FONT, 0.7, 2)
     cv2.rectangle(img, (8, 8), (8 + w + 12, 8 + h + 14), (0, 0, 0), cv2.FILLED)
     cv2.putText(img, text, (14, 8 + h + 5), _FONT, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
 
 
-def draw(frame: np.ndarray, camera: Camera, fps: float) -> np.ndarray:
+def draw_event_log(
+    img: np.ndarray, recent: list[tuple[float, Crossing]], keep_seconds: float
+) -> None:
+    """Last crossings as text lines in the bottom-left corner, newest at the bottom."""
+    now = time.monotonic()
+    lines = [
+        f"{time.strftime('%H:%M:%S', time.localtime(time.time() - (now - ts)))}  {ev.line} {ev.direction}  #{ev.track_id} {ev.label}"
+        for ts, ev in recent
+        if now - ts < keep_seconds
+    ][-4:]
+    y = img.shape[0] - 16
+    for text in reversed(lines):
+        (w, h), _ = cv2.getTextSize(text, _FONT, 0.7, 2)
+        cv2.rectangle(img, (8, y - h - 8), (8 + w + 12, y + 6), (0, 0, 0), cv2.FILLED)
+        cv2.putText(img, text, (14, y), _FONT, 0.7, FLASH, 2, cv2.LINE_AA)
+        y -= h + 18
+
+
+def draw(frame: np.ndarray, camera: Camera, info: FrameInfo) -> np.ndarray:
     out = frame.copy()
-    draw_shapes(out, camera)
-    draw_hud(out, camera.id, fps)
+    draw_shapes(out, camera, info=info)
+    now = time.monotonic()
+    flash_ids = {
+        ev.track_id: ev.direction
+        for ts, ev in info.recent
+        if now - ts < info.flash_seconds
+    }
+    draw_tracks(out, info.tracks, flash_ids, info.dwell)
+    draw_hud(out, camera.id, info.fps, info.infer_ms, len(info.tracks))
+    draw_event_log(out, info.recent, info.log_seconds)
     return out
