@@ -1,9 +1,17 @@
-"""Pipeline skeleton: one worker thread per camera.
+"""The processing pipeline and the two ways to drive it.
 
-A worker takes the newest frame from its RtspReader `processing_fps` times a
-second, runs it through the processing stages and hands the result to the
-debug sinks. Stages so far: detect (shared YOLO) and track (ByteTrack per
-camera). Rules and alerts come next.
+`Pipeline` holds everything that happens to one camera's frames: detect
+(shared YOLO), track (ByteTrack per camera), zone occupancy and line
+crossings, event logging and the debug picture. It knows nothing about where
+frames come from or what time it is; every call gets the frame and the
+pipeline clock `t`.
+
+`CameraWorker` drives a pipeline from a live RTSP camera: one thread per
+camera, newest frame `processing_fps` times a second, `t` is monotonic time.
+
+`replay` drives a pipeline from a video file: every n-th frame, `t` is the
+position in the file, as fast as the GPU allows. Same code path, repeatable
+results, used for tuning thresholds and for the acceptance tests.
 """
 
 from __future__ import annotations
@@ -19,8 +27,9 @@ from cambox.config import Camera, SiteConfig
 from cambox.debug import overlay
 from cambox.debug.sinks import FfmpegSink, FileSink, StreamSink
 from cambox.detect import Detector, Track, Tracker
+from cambox.events import EventLog, Summary, fmt_clock
 from cambox.rules import Crossing, LineCounter, ZoneOccupancy
-from cambox.stream.reader import RtspReader
+from cambox.stream.reader import FileReader, RtspReader
 
 log = logging.getLogger(__name__)
 
@@ -37,33 +46,124 @@ class DebugOptions:
         return self.stream or self.write
 
 
-class CameraWorker(threading.Thread):
+class Pipeline:
     def __init__(
         self,
         camera: Camera,
-        fps: float,
         detector: Detector,
         tracker: Tracker,
+        events: EventLog,
+        summary: Summary | None = None,
+    ) -> None:
+        self.camera = camera
+        self.detector = detector
+        self.tracker = tracker
+        self.events = events
+        self.summary = summary
+        self.lines = [LineCounter(ln) for ln in camera.lines]
+        self.zones = [ZoneOccupancy(z) for z in camera.zones]
+        self.tracks: list[Track] = []
+        self.infer_ms = 0.0
+        self.recent: list[
+            tuple[float, Crossing]
+        ] = []  # (t, event) for the debug picture
+
+    def process(self, frame, t: float) -> None:
+        """Run one new frame taken at pipeline time `t` through all stages."""
+        t0 = time.perf_counter()
+        detections = self.detector.detect(frame, imgsz=self.camera.imgsz)
+        self.tracks = self.tracker.update(detections)
+        self.infer_ms = (time.perf_counter() - t0) * 1000
+        cam = self.camera.id
+        for zone in self.zones:
+            zone.update(self.tracks, t)
+            for new_id, dist, age, lost_id in zone.misses:
+                log.debug(
+                    "%s: %s: new #%d, nearest lost #%d at %.0f px, %.1f s ago",
+                    cam,
+                    zone.zone.name,
+                    new_id,
+                    lost_id,
+                    dist,
+                    age,
+                )
+            for old_id, new_id, seconds in zone.handovers:
+                log.debug(
+                    "%s: %s: #%d continues #%d (%.0f s)",
+                    cam,
+                    zone.zone.name,
+                    new_id,
+                    old_id,
+                    seconds,
+                )
+            for stay in zone.finished:
+                if stay.seconds >= 1.0:
+                    log.info(
+                        "%s: %s left %s after %.0f s (#%d)",
+                        cam,
+                        stay.label,
+                        stay.zone,
+                        stay.seconds,
+                        stay.track_id,
+                    )
+                    self.events.stay(cam, stay)
+                    if self.summary is not None:
+                        self.summary.stays.append(stay)
+        for counter in self.lines:
+            for ev in counter.update(self.tracks, t):
+                log.info(
+                    "%s: %s %s #%d %s",
+                    cam,
+                    ev.line,
+                    ev.direction,
+                    ev.track_id,
+                    ev.label,
+                )
+                self.events.crossing(cam, ev)
+                if self.summary is not None:
+                    self.summary.crossings.append(ev)
+                self.recent.append((t, ev))
+        self.recent = [(ts, ev) for ts, ev in self.recent if t - ts < 60]
+        # Next stages go here: alert rules R1-R8 -> Telegram.
+
+    def frame_info(
+        self, t: float, fps: float, fmt, clock_label: str
+    ) -> overlay.FrameInfo:
+        dwell: dict[int, list[tuple[str, float]]] = {}
+        for z in self.zones:
+            for tid, seconds in z.dwells(t).items():
+                dwell.setdefault(tid, []).append((z.zone.name, seconds))
+        return overlay.FrameInfo(
+            tracks=self.tracks,
+            fps=fps,
+            infer_ms=self.infer_ms,
+            line_counts={c.line.name: c.counts for c in self.lines},
+            zone_counts={z.zone.name: len(z.inside) for z in self.zones},
+            recent=self.recent,
+            dwell=dwell,
+            now=t,
+            fmt=fmt,
+            clock_label=clock_label,
+        )
+
+
+class CameraWorker(threading.Thread):
+    def __init__(
+        self,
+        pipeline: Pipeline,
+        fps: float,
         debug: DebugOptions,
         stop: threading.Event,
     ) -> None:
-        super().__init__(name=f"worker-{camera.id}", daemon=True)
-        self.camera = camera
+        super().__init__(name=f"worker-{pipeline.camera.id}", daemon=True)
+        self.pipeline = pipeline
+        self.camera = pipeline.camera
         self.fps = fps
-        self.detector = detector
-        self.tracker = tracker
         self.debug = debug
         self._stopping = stop
-        self.reader = RtspReader(camera.id, camera.rtsp_url)
+        self.reader = RtspReader(self.camera.id, self.camera.rtsp_url)
         self._sinks: list[FfmpegSink] = []
-        self.tracks: list[Track] = []
         self.measured_fps = 0.0
-        self.infer_ms = 0.0
-        self.lines = [LineCounter(ln) for ln in camera.lines]
-        self.zones = [ZoneOccupancy(z) for z in camera.zones]
-        self.recent: list[
-            tuple[float, Crossing]
-        ] = []  # (monotonic time, event), for the debug picture
 
     def _open_sinks(self, height: int, width: int) -> None:
         if self.debug.stream:
@@ -78,71 +178,12 @@ class CameraWorker(threading.Thread):
             self._sinks.append(FileSink(path, width, height, self.fps))
             log.info("%s: writing debug video to %s", self.camera.id, path)
 
-    def _apply_geometry(self) -> None:
-        """Update zone occupancy and line counters, log crossings."""
-        now = time.monotonic()
-        for zone in self.zones:
-            zone.update(self.tracks, now)
-            for new_id, dist, age, lost_id in zone.misses:
-                log.debug(
-                    "%s: %s: new #%d, nearest lost #%d at %.0f px, %.1f s ago",
-                    self.camera.id,
-                    zone.zone.name,
-                    new_id,
-                    lost_id,
-                    dist,
-                    age,
-                )
-            for old_id, new_id, seconds in zone.handovers:
-                log.debug(
-                    "%s: %s: #%d continues #%d (%.0f s)",
-                    self.camera.id,
-                    zone.zone.name,
-                    new_id,
-                    old_id,
-                    seconds,
-                )
-            for stay in zone.finished:
-                if stay.seconds >= 1.0:
-                    log.info(
-                        "%s: %s left %s after %.0f s (#%d)",
-                        self.camera.id,
-                        stay.label,
-                        stay.zone,
-                        stay.seconds,
-                        stay.track_id,
-                    )
-        for counter in self.lines:
-            for ev in counter.update(self.tracks):
-                log.info(
-                    "%s: %s %s #%d %s",
-                    self.camera.id,
-                    ev.line,
-                    ev.direction,
-                    ev.track_id,
-                    ev.label,
-                )
-                self.recent.append((now, ev))
-        self.recent = [(ts, ev) for ts, ev in self.recent if now - ts < 60]
-
-    def _frame_info(self) -> overlay.FrameInfo:
-        return overlay.FrameInfo(
-            tracks=self.tracks,
-            fps=self.measured_fps,
-            infer_ms=self.infer_ms,
-            line_counts={c.line.name: c.counts for c in self.lines},
-            zone_counts={z.zone.name: len(z.inside) for z in self.zones},
-            recent=self.recent,
-            dwell=self._dwell_map(),
+    @staticmethod
+    def _wall(t: float) -> str:
+        """Monotonic pipeline time -> wall clock HH:MM:SS."""
+        return time.strftime(
+            "%H:%M:%S", time.localtime(time.time() - (time.monotonic() - t))
         )
-
-    def _dwell_map(self) -> dict[int, list[tuple[str, float]]]:
-        now = time.monotonic()
-        out: dict[int, list[tuple[str, float]]] = {}
-        for z in self.zones:
-            for tid, seconds in z.dwells(now).items():
-                out.setdefault(tid, []).append((z.zone.name, seconds))
-        return out
 
     def run(self) -> None:
         self.reader.start()
@@ -154,29 +195,24 @@ class CameraWorker(threading.Thread):
         try:
             while not self._stopping.is_set():
                 seq, frame = self.reader.latest()
+                now = time.monotonic()
                 if frame is not None:
                     if self.debug.enabled and not self._sinks:
                         self._open_sinks(*frame.shape[:2])
-                    new_frame = seq != last_seq
-                    last_seq = seq
-                    if new_frame:
-                        t0 = time.perf_counter()
-                        detections = self.detector.detect(
-                            frame, imgsz=self.camera.imgsz
-                        )
-                        self.tracks = self.tracker.update(detections)
-                        self.infer_ms = (time.perf_counter() - t0) * 1000
-                        self._apply_geometry()
-                        # Next stages go here: rules -> alerts.
+                    if seq != last_seq:
+                        last_seq = seq
+                        self.pipeline.process(frame, now)
                         processed += 1
                     if self._sinks:
                         # Sinks get a frame every tick, also a repeated one when the
                         # camera stalls, so the encoder input stays at a constant rate.
-                        out = overlay.draw(frame, self.camera, self._frame_info())
+                        info = self.pipeline.frame_info(
+                            now, self.measured_fps, self._wall, ""
+                        )
+                        out = overlay.draw(frame, self.camera, info)
                         for sink in self._sinks:
                             sink.write(out)
 
-                now = time.monotonic()
                 if now - window_start >= 2.0:
                     self.measured_fps = processed / (now - window_start)
                     processed = 0
@@ -203,6 +239,7 @@ def run(
     camera_ids: list[str] | None,
     debug: DebugOptions,
     fps: float | None = None,
+    events_path: Path | None = None,
 ) -> int:
     cameras = site.cameras
     if camera_ids:
@@ -219,33 +256,87 @@ def run(
     detector = Detector(site.detector)
     for size in {c.imgsz or site.detector.imgsz for c in cameras}:
         detector.warmup(size)
+    events = EventLog(events_path, wall_clock=True)
+    rate = fps or site.processing_fps
     workers = [
         CameraWorker(
-            c,
-            fps or site.processing_fps,
-            detector,
-            Tracker(site.tracker, detector.names),
+            Pipeline(c, detector, Tracker(site.tracker, detector.names), events),
+            rate,
             debug,
             stop,
         )
         for c in cameras
     ]
-    log.info(
-        "%s: starting %d camera(s) at %g fps",
-        site.site_name,
-        len(workers),
-        fps or site.processing_fps,
-    )
-
+    log.info("%s: starting %d camera(s) at %g fps", site.site_name, len(workers), rate)
     for w in workers:
         w.start()
-
     while not stop.is_set():
         stop.wait(1.0)
-
     log.info("stopping")
-
     for w in workers:
         w.join(timeout=15)
+    events.close()
+    return 0
 
+
+def replay(
+    site: SiteConfig,
+    camera_id: str,
+    path: Path,
+    fps: float | None = None,
+    debug_write: bool = False,
+    debug_dir: Path = Path("data/debug"),
+    events_path: Path | None = None,
+) -> int:
+    """Process one video file as camera `camera_id`; print a summary at the end."""
+    camera = site.camera(camera_id)
+    reader = FileReader(str(path), fps or site.processing_fps)
+    detector = Detector(site.detector)
+    detector.warmup(camera.imgsz or site.detector.imgsz)
+    summary = Summary()
+    events = EventLog(events_path)
+    pipeline = Pipeline(
+        camera, detector, Tracker(site.tracker, detector.names), events, summary
+    )
+    sink: FileSink | None = None
+    log.info(
+        "replay %s as %s: %.0f s of video, every %d-th frame (%.1f fps)",
+        path,
+        camera_id,
+        reader.duration,
+        reader.step,
+        reader.fps,
+    )
+    started = time.monotonic()
+    frames = 0
+    next_report = 60.0
+    try:
+        for t, frame in reader:
+            pipeline.process(frame, t)
+            frames += 1
+            if debug_write:
+                if sink is None:
+                    debug_dir.mkdir(parents=True, exist_ok=True)
+                    out_path = debug_dir / f"{camera_id}_{path.stem}_replay.mp4"
+                    sink = FileSink(
+                        out_path, frame.shape[1], frame.shape[0], reader.fps
+                    )
+                    log.info("writing debug video to %s", out_path)
+                info = pipeline.frame_info(t, reader.fps, fmt_clock, fmt_clock(t))
+                sink.write(overlay.draw(frame, camera, info))
+            if t >= next_report:
+                log.info("%s processed", fmt_clock(t))
+                next_report += 60.0
+    finally:
+        if sink is not None:
+            sink.close()
+        events.close()
+    elapsed = time.monotonic() - started
+    speed = reader.duration / elapsed if elapsed > 0 else 0
+    print(
+        f"replay {camera_id}: {path}, {reader.duration:.0f} s of video in {elapsed:.0f} s ({speed:.1f}x), {frames} frames"
+    )
+    print(summary.report())
+    if events_path is not None:
+        print(f"events written to {events_path}")
     return 0

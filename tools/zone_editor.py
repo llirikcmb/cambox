@@ -291,12 +291,21 @@ def main() -> int:
     if shape is None:
         print("not enough points, nothing saved")
         return 1
+    # Redrawing keeps everything but the geometry (watch list, labels,
+    # timing parameters) from the existing shape of that name.
     if isinstance(shape, Zone):
+        old_zone = next((z for z in camera.zones if z.name == name), None)
+        if old_zone is not None:
+            shape = old_zone.model_copy(update={"polygon": shape.polygon})
         camera.zones = [z for z in camera.zones if z.name != name] + [shape]
     else:
-        old = next((ln for ln in camera.lines if ln.name == name), None)
-        shape.forward = args.forward or (old.forward if old else "in")
-        shape.backward = args.backward or (old.backward if old else "out")
+        old_line = next((ln for ln in camera.lines if ln.name == name), None)
+        if old_line is not None:
+            shape = old_line.model_copy(update={"a": shape.a, "b": shape.b})
+        if args.forward:
+            shape.forward = args.forward
+        if args.backward:
+            shape.backward = args.backward
         camera.lines = [ln for ln in camera.lines if ln.name != name] + [shape]
     config.save(site, args.site)
     print(f"saved {kind} '{name}' on {camera.id} to {args.site}")

@@ -17,10 +17,10 @@ LINE = Line(name="gate", a=(100, 0), b=(100, 100), forward="in", backward="out")
 
 def test_forward_and_backward_crossings():
     c = LineCounter(LINE)
-    assert c.update([_track(1, 90, 50)]) == []
-    events = c.update([_track(1, 110, 50)])
+    assert c.update([_track(1, 90, 50)], now=0.0) == []
+    events = c.update([_track(1, 110, 50)], now=0.1)
     assert [e.direction for e in events] == ["in"]
-    events = c.update([_track(1, 85, 50)])
+    events = c.update([_track(1, 85, 50)], now=10.0)  # after the cooldown
     assert [e.direction for e in events] == ["out"]
     assert c.counts == {"in": 1, "out": 1}
 
@@ -126,3 +126,21 @@ def test_zone_dwell_survives_short_absence_and_resets_after_long_one():
     z.update([_track(1, 50, 50)], now=t)
     assert z.dwell(1, now=t) == 0.0
     assert z.dwells(now=t + 1.0) == {1: pytest.approx(1.0)}
+
+
+def test_line_watch_and_cooldown():
+    line = Line(
+        name="gate", a=(100, 0), b=(100, 100), watch=["vehicle"], cooldown_seconds=3.0
+    )
+    c = LineCounter(line)
+    walker = Track(9, "person", 0.9, (80, 10, 100, 50))
+    c.update([walker], now=0.0)
+    walker2 = Track(9, "person", 0.9, (100, 10, 120, 50))
+    assert c.update([walker2], now=0.1) == []  # people are not counted on this line
+    c.update([_track(1, 95, 50)], now=1.0)
+    assert [e.direction for e in c.update([_track(1, 105, 50)], now=1.1)] == ["in"]
+    assert c.update([_track(1, 95, 50)], now=1.2) == []  # jitter back: ignored
+    assert c.update([_track(1, 105, 50)], now=1.3) == []
+    assert c.counts == {"in": 1, "out": 0}
+    c.update([_track(1, 95, 50)], now=5.0)  # well after the cooldown: a real exit
+    assert c.counts == {"in": 1, "out": 1}

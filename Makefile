@@ -20,7 +20,10 @@ streams: $(MEDIAMTX) streams-build ## run the RTSP camera emulator on :8554 (Ctr
 debug: ## run cambox on the stand, debug video at http://localhost:8889/debug/<camera>
 	uv run cambox run --site configs/site.json --debug
 
+replay: ## replay data/streams/$(CAM).mkv through the pipeline, e.g. make replay CAM=parking
+	uv run cambox replay $(CAM) --debug-write --events data/events/$(CAM).jsonl
+
 test: ## run the test suite
 	uv run pytest -q
 
-.PHONY: help mediamtx streams-build streams debug test
+.PHONY: help mediamtx streams-build streams debug replay test

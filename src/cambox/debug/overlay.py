@@ -11,6 +11,7 @@ the one that triggered an event, `draw_hud` the one-line status and
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import cv2
@@ -46,6 +47,11 @@ class FrameInfo:
     )  # track -> [(zone, s)]  # (wall time, event)
     flash_seconds: float = 1.0
     log_seconds: float = 8.0
+    # Pipeline clock of this frame and how to print a clock value. Live runs
+    # use monotonic time and print wall-clock, replays use stream seconds.
+    now: float = 0.0
+    fmt: Callable[[float], str] = lambda t: ""
+    clock_label: str = ""
 
 
 def _label(
@@ -125,8 +131,9 @@ def draw_shapes(
     """
     flashing = set()
     if info is not None:
-        now = time.monotonic()
-        flashing = {ev.line for ts, ev in info.recent if now - ts < info.flash_seconds}
+        flashing = {
+            ev.line for ts, ev in info.recent if info.now - ts < info.flash_seconds
+        }
     for zone in camera.zones:
         if zone.name != skip:
             draw_zone(
@@ -179,22 +186,21 @@ def draw_hud(
     fps: float,
     infer_ms: float = 0.0,
     n_tracks: int = 0,
+    clock: str | None = None,
 ) -> None:
-    text = f"{camera_id}  {fps:4.1f} fps  det {infer_ms:4.1f} ms  tracks {n_tracks}  {time.strftime('%H:%M:%S')}"
+    clock = time.strftime("%H:%M:%S") if clock is None else clock
+    text = f"{camera_id}  {fps:4.1f} fps  det {infer_ms:4.1f} ms  tracks {n_tracks}  {clock}"
     (w, h), _ = cv2.getTextSize(text, _FONT, 0.7, 2)
     cv2.rectangle(img, (8, 8), (8 + w + 12, 8 + h + 14), (0, 0, 0), cv2.FILLED)
     cv2.putText(img, text, (14, 8 + h + 5), _FONT, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
 
 
-def draw_event_log(
-    img: np.ndarray, recent: list[tuple[float, Crossing]], keep_seconds: float
-) -> None:
+def draw_event_log(img: np.ndarray, info: FrameInfo) -> None:
     """Last crossings as text lines in the bottom-left corner, newest at the bottom."""
-    now = time.monotonic()
     lines = [
-        f"{time.strftime('%H:%M:%S', time.localtime(time.time() - (now - ts)))}  {ev.line} {ev.direction}  #{ev.track_id} {ev.label}"
-        for ts, ev in recent
-        if now - ts < keep_seconds
+        f"{info.fmt(ts)}  {ev.line} {ev.direction}  #{ev.track_id} {ev.label}"
+        for ts, ev in info.recent
+        if info.now - ts < info.log_seconds
     ][-4:]
     y = img.shape[0] - 16
     for text in reversed(lines):
@@ -207,13 +213,19 @@ def draw_event_log(
 def draw(frame: np.ndarray, camera: Camera, info: FrameInfo) -> np.ndarray:
     out = frame.copy()
     draw_shapes(out, camera, info=info)
-    now = time.monotonic()
     flash_ids = {
         ev.track_id: ev.direction
         for ts, ev in info.recent
-        if now - ts < info.flash_seconds
+        if info.now - ts < info.flash_seconds
     }
     draw_tracks(out, info.tracks, flash_ids, info.dwell)
-    draw_hud(out, camera.id, info.fps, info.infer_ms, len(info.tracks))
-    draw_event_log(out, info.recent, info.log_seconds)
+    draw_hud(
+        out,
+        camera.id,
+        info.fps,
+        info.infer_ms,
+        len(info.tracks),
+        info.clock_label or None,
+    )
+    draw_event_log(out, info)
     return out

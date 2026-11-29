@@ -78,3 +78,39 @@ class RtspReader(threading.Thread):
                     self.reconnect_delay,
                 )
                 self._stopping.wait(self.reconnect_delay)
+
+
+class FileReader:
+    """Frames of a video file at the processing rate, with stream time.
+
+    Used by `cambox replay`. Every `step`-th frame of the file is returned
+    (step = source fps / processing fps, so a 30 fps file processed at
+    10 fps yields every third frame), together with its time in seconds
+    from the start of the file. Nothing depends on the wall clock, so a
+    replay is repeatable and runs as fast as the GPU allows.
+    """
+
+    def __init__(self, path: str, processing_fps: float) -> None:
+        self.path = path
+        self._cap = cv2.VideoCapture(path)
+        if not self._cap.isOpened():
+            raise FileNotFoundError(f"cannot open video {path}")
+        self.source_fps = self._cap.get(cv2.CAP_PROP_FPS) or 30.0
+        self.step = max(1, round(self.source_fps / processing_fps))
+        self.fps = self.source_fps / self.step  # effective processing rate
+        self.frames = int(self._cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        self.duration = self.frames / self.source_fps if self.frames else 0.0
+
+    def __iter__(self):
+        index = 0
+        try:
+            while True:
+                if not self._cap.grab():
+                    break
+                if index % self.step == 0:
+                    ok, frame = self._cap.retrieve()
+                    if ok:
+                        yield index / self.source_fps, frame
+                index += 1
+        finally:
+            self._cap.release()

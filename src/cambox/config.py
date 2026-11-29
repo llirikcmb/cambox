@@ -47,6 +47,11 @@ class Line(BaseModel):
     b: Point
     forward: str = "in"
     backward: str = "out"
+    # Object kinds counted on this line, see Zone.watch.
+    watch: list[str] = ["person", "vehicle"]
+    # A track that crosses again within this many seconds (box jitter on a
+    # vehicle standing on the line) is not counted again.
+    cooldown_seconds: float = Field(default=3.0, ge=0)
 
 
 class Camera(BaseModel):
@@ -132,6 +137,7 @@ def load(path: str | Path) -> SiteConfig:
 
 
 _POINT = re.compile(r"\[\s+(-?\d+),\s+(-?\d+)\s+\]")
+_WORDS = re.compile(r'\[\s+("[a-z_]+"(?:,\s+"[a-z_]+")*)\s+\]')
 
 
 def save(site: SiteConfig, path: str | Path) -> None:
@@ -163,4 +169,5 @@ def save(site: SiteConfig, path: str | Path) -> None:
     ]
     text = json.dumps(raw, indent=2, ensure_ascii=False)
     text = _POINT.sub(r"[\1, \2]", text)
+    text = _WORDS.sub(lambda m: "[" + re.sub(r"\s+", " ", m.group(1)) + "]", text)
     path.write_text(text + "\n")

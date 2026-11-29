@@ -31,12 +31,17 @@ from cambox.detect import Track, kind_of
 
 @dataclass(frozen=True)
 class Stay:
-    """A finished stay: the track left the zone (or was lost) after `seconds`."""
+    """A finished stay: the track was inside the zone from `start` to `end`."""
 
     zone: str
     track_id: int
     label: str
-    seconds: float
+    start: float
+    end: float
+
+    @property
+    def seconds(self) -> float:
+        return self.end - self.start
 
 
 @dataclass
@@ -120,7 +125,8 @@ class ZoneOccupancy:
                         self.zone.name,
                         lost.track_id,
                         lost.label,
-                        lost.last_seen - lost.since,
+                        lost.since,
+                        lost.last_seen,
                     )
                 )
             else:

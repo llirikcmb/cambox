@@ -18,7 +18,10 @@
             [1427, 751],
             [1391, 1075]
           ],
-          "watch": ["person", "vehicle"]
+          "watch": ["person", "vehicle"],
+          "grace_seconds": 1.5,
+          "handover_seconds": 5.0,
+          "handover_px": 100
         }
       ]
     },
@@ -30,10 +33,12 @@
       "lines": [
         {
           "name": "lot_entrance",
-          "a": [1262, 236],
-          "b": [1209, 276],
+          "a": [1591, 256],
+          "b": [1539, 295],
           "forward": "in",
-          "backward": "out"
+          "backward": "out",
+          "watch": ["vehicle"],
+          "cooldown_seconds": 3.0
         }
       ],
       "zones": [
@@ -48,7 +53,10 @@
             [1903, 1071],
             [10, 1062]
           ],
-          "watch": ["person"]
+          "watch": ["person"],
+          "grace_seconds": 1.5,
+          "handover_seconds": 5.0,
+          "handover_px": 100
         }
       ]
     },
@@ -71,7 +79,10 @@
             [708, 1063],
             [337, 1071]
           ],
-          "watch": ["person"]
+          "watch": ["person"],
+          "grace_seconds": 1.5,
+          "handover_seconds": 5.0,
+          "handover_px": 100
         }
       ],
       "lines": [
@@ -80,7 +91,9 @@
           "a": [392, 1062],
           "b": [466, 629],
           "forward": "in",
-          "backward": "out"
+          "backward": "out",
+          "watch": ["person", "vehicle"],
+          "cooldown_seconds": 3.0
         }
       ]
     },
@@ -99,7 +112,10 @@
             [921, 201],
             [1916, 392]
           ],
-          "watch": ["person"]
+          "watch": ["person"],
+          "grace_seconds": 1.5,
+          "handover_seconds": 5.0,
+          "handover_px": 100
         }
       ]
     }

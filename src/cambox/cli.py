@@ -1,4 +1,4 @@
-"""Command line entry point: `cambox run`, `cambox check`."""
+"""Command line entry point: `cambox check`, `cambox run`, `cambox replay`."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def main(argv: list[str] | None = None) -> int:
         "--site", default="configs/site.json", help="path to site.json"
     )
 
-    p_run = sub.add_parser("run", help="process the cameras from site.json")
+    p_run = sub.add_parser("run", help="process the live cameras from site.json")
     p_run.add_argument("--site", default="configs/site.json", help="path to site.json")
     p_run.add_argument(
         "--camera", action="append", metavar="ID", help="only this camera (repeatable)"
@@ -55,6 +55,49 @@ def main(argv: list[str] | None = None) -> int:
         default=Path("data/debug"),
         help="directory for --debug-write (default: %(default)s)",
     )
+    p_run.add_argument(
+        "--events",
+        type=Path,
+        metavar="FILE",
+        help="append crossings and stays to this JSONL file",
+    )
+
+    p_rep = sub.add_parser(
+        "replay",
+        help="process a video file as one camera, repeatably and faster than real time",
+        description="Process a video file through the same pipeline as a live camera, "
+        "with time taken from the file. Prints a summary of crossings and stays.",
+    )
+    p_rep.add_argument(
+        "camera", help="camera id from site.json whose zones and lines apply"
+    )
+    p_rep.add_argument(
+        "--file", type=Path, help="video file (default: data/streams/<camera>.mkv)"
+    )
+    p_rep.add_argument("--site", default="configs/site.json", help="path to site.json")
+    p_rep.add_argument(
+        "--fps",
+        type=float,
+        help="processing rate (default: processing_fps from site.json)",
+    )
+    p_rep.add_argument(
+        "--model", help="override detector.model, e.g. models/yolo11s.pt"
+    )
+    p_rep.add_argument(
+        "--imgsz", type=int, help="override the detector input size for this camera"
+    )
+    p_rep.add_argument(
+        "--debug-write",
+        action="store_true",
+        help="write the annotated video to data/debug/<camera>_<file>_replay.mp4",
+    )
+    p_rep.add_argument("--debug-dir", type=Path, default=Path("data/debug"))
+    p_rep.add_argument(
+        "--events",
+        type=Path,
+        metavar="FILE",
+        help="write crossings and stays to this JSONL file",
+    )
 
     args = parser.parse_args(argv)
     logging.basicConfig(
@@ -77,8 +120,36 @@ def main(argv: list[str] | None = None) -> int:
             f"{site.site_name}: {len(site.cameras)} camera(s), processing at {site.processing_fps:g} fps"
         )
         for cam in site.cameras:
-            print(f"  {cam.id:<12} {cam.rtsp_url}  zones: {len(cam.zones)}")
+            shapes = (
+                ", ".join([z.name for z in cam.zones] + [ln.name for ln in cam.lines])
+                or "-"
+            )
+            print(f"  {cam.id:<12} {cam.rtsp_url}  shapes: {shapes}")
         return 0
+
+    if args.command == "replay":
+        try:
+            camera = site.camera(args.camera)
+        except KeyError:
+            print(f"no camera '{args.camera}' in {args.site}", file=sys.stderr)
+            return 2
+        if args.model:
+            site.detector.model = args.model
+        if args.imgsz:
+            camera.imgsz = args.imgsz
+        path = args.file or Path("data/streams") / f"{args.camera}.mkv"
+        if not path.exists():
+            print(f"video not found: {path}", file=sys.stderr)
+            return 2
+        return app.replay(
+            site,
+            args.camera,
+            path,
+            args.fps,
+            args.debug_write,
+            args.debug_dir,
+            args.events,
+        )
 
     debug = app.DebugOptions(
         stream=args.debug,
@@ -86,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
         rtsp_base=args.debug_url,
         out_dir=args.debug_dir,
     )
-    return app.run(site, args.camera, debug, fps=args.fps)
+    return app.run(site, args.camera, debug, fps=args.fps, events_path=args.events)
 
 
 if __name__ == "__main__":
