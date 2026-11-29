@@ -38,7 +38,7 @@ recording stands in for each camera during development.
 | Camera id | Location | View | Stand-in footage (MEVA) |
 |---|---|---|---|
 | `yard` | Workshop service yard | Top-down on two garage doors, a loading apron in front of them, a staff door in a niche to the right, a road along the bottom of the frame | `2018-03-05.10-25-00.10-30-00.hospital.G301`, `2018-03-05.10-30-00.10-35-00.hospital.G301` |
-| `parking` | Main parking lot | Wide view across two rows of parked cars, lot entrance on the right | `2018-03-07.16-50-06.16-55-06.school.G424` |
+| `parking` | Main parking lot | Wide view across two rows of parked cars; the shared access road runs along the top of the frame behind the far row | `2018-03-07.16-50-06.16-55-06.school.G424` |
 | `entrance` | Building A main entrance | Looking down on the entrance door, the wheelchair ramp and the path leading away from it; a bare tree in the foreground | `2018-03-07.16-50-06.16-55-06.school.G300` |
 | `waiting` | Visitor waiting room | Indoor, ceiling corner view of benches and the entrance door | `2018-03-07.16-50-00.16-55-00.bus.G331` |
 
@@ -58,22 +58,33 @@ says what each zone means so that whoever redraws it knows the intent.
 ### `yard`
 
 - **Zone `apron`**: the concrete area directly in front of the two garage
-  doors, from the wall to roughly the edge of the lawn. Excludes the staff
-  door niche on the right and the road at the bottom of the frame.
-- **Zone `niche`**: the recessed staff door. Used only to document the
-  exclusion; no rules attach to it.
+  doors plus the short dead-end driveway in the bottom left corner that
+  leads to it. The driveway serves only the yard, so anything on it is
+  heading for the doors or blocking the way out, and a car parked there
+  would block the gate. Excludes the staff door niche on the right (people
+  smoking there must not count) and the parking spot by the niche.
 
 ### `parking`
 
-- **Line `lot_entrance`**: across the driveway on the right edge of the lot,
-  direction "in" towards the parked rows.
+- **Line `lot_entrance`**: across the access road that runs directly
+  behind the far row of cars, between that row and the strip of grass. This
+  lot and the neighbouring one form a ring road, most of which is out of
+  view, so the access road is the only place where every arriving or
+  leaving vehicle is seen. Beyond the grass strip is the neighbouring lot,
+  whose traffic is not counted, so the line is deliberately short and does
+  not reach into it. Forward direction is "in", towards the right of the
+  frame, where arriving vehicles go. On every line the arrow in the editor
+  points the way people or vehicles enter.
 - **Zone `rows`**: the two rows of parked cars and the lane between them.
 
 ### `entrance`
 
 - **Zone `ramp`**: the landing in front of the door plus the ramp, down to
   where the path meets the lawn.
-- **Line `door`**: across the doorway, direction "out" towards the ramp.
+- **Line `door`**: across the threshold between the covered area in front
+  of the door (the door itself is hidden under the canopy) and the open
+  landing. Forward direction is "in", towards the door; crossings the
+  other way are "out".
 
 ### `waiting`
 
@@ -173,10 +184,10 @@ events the pilot must produce, and the ones it must not.
 
 | Camera, clip | Expected | Must not happen |
 |---|---|---|
-| `yard`, `2018-03-05.10-25-00` | R1 fires once when the white minivan enters `apron` around 03:30; R2 fires once around 04:30 while it waits for the door | no second R1 while the van stands still; no alert for the parked car on the right |
+| `yard`, `2018-03-05.10-25-00` | R1 fires once when the white minivan turns into the driveway and enters `apron` around 03:30; R2 fires once around 04:30 while it waits for the door | no second R1 while the van stands still; no alert for the parked car on the right |
 | `yard`, `2018-03-05.10-30-00` | nothing after the door closes at about 00:50 | no alerts for the whole remaining 4 min |
 | `yard`, `2018-03-07.16-50-07` | "view changed" health alert; rules paused | no R1 for the person in the door niche |
-| `parking`, `2018-03-07.16-50-06` | R3 counts one vehicle in around 04:50; R4 fires if any person stays in `rows` longer than 45 s (two candidates at 01:30-01:50 and 02:20-02:40, to be confirmed by measurement) | no R4 for people walking straight through |
+| `parking`, `2018-03-07.16-50-06` | R3 counts exactly one vehicle in: the white pickup driving along the access road at about 01:35, which then parks by the cones; R4 fires if any person stays in `rows` longer than 45 s (two candidates at 01:30-01:50 and 02:20-02:40, to be confirmed by measurement) | no R3 counts for the seven vehicles moving on the neighbouring lot beyond the grass strip (around 00:08, 00:15, 00:19, 02:50, 02:57, 03:17, 04:10); no R4 for people walking straight through |
 | `entrance`, `2018-03-07.16-50-06` | R6 counts about 12 people out in the first 40 s; one more at about 03:00 | no R5: nobody stays 90 s; no alerts from the tree branches in the empty 3 min |
 | `waiting`, `2018-03-07.16-50-00` | R7 fires if the headcount in `seating` exceeds 6 for 30 s (the room has 5 to 8 people; the exact result is part of the test) | R7 must not flap: at most one R7/R8 pair per 5 min clip |
 

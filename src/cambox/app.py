@@ -83,7 +83,7 @@ class CameraWorker(threading.Thread):
                     if self._sinks:
                         # Sinks get a frame every tick, also a repeated one when the
                         # camera stalls, so the encoder input stays at a constant rate.
-                        out = overlay.draw(frame, self.camera.id, self.measured_fps)
+                        out = overlay.draw(frame, self.camera, self.measured_fps)
                         for sink in self._sinks:
                             sink.write(out)
 
@@ -101,6 +101,9 @@ class CameraWorker(threading.Thread):
                 self._stopping.wait(max(0.0, next_tick - now))
         finally:
             self.reader.stop()
+            # Wait for the reader to leave cv2.read(); a daemon thread killed
+            # inside FFmpeg at interpreter exit aborts the process.
+            self.reader.join(timeout=5)
             for sink in self._sinks:
                 sink.close()
             log.info("%s: stopped", self.camera.id)

@@ -2,9 +2,101 @@
   "site_name": "Oakfield Campus (development stand)",
   "processing_fps": 10,
   "cameras": [
-    { "id": "yard",     "rtsp_url": "rtsp://localhost:8554/yard" },
-    { "id": "parking",  "rtsp_url": "rtsp://localhost:8554/parking" },
-    { "id": "entrance", "rtsp_url": "rtsp://localhost:8554/entrance" },
-    { "id": "waiting",  "rtsp_url": "rtsp://localhost:8554/waiting" }
+    {
+      "id": "yard",
+      "rtsp_url": "rtsp://localhost:8554/yard",
+      "reference_frame": "configs/reference/yard.jpg",
+      "zones": [
+        {
+          "name": "apron",
+          "polygon": [
+            [11, 1066],
+            [10, 868],
+            [304, 756],
+            [650, 787],
+            [832, 678],
+            [1427, 751],
+            [1391, 1075]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "parking",
+      "rtsp_url": "rtsp://localhost:8554/parking",
+      "reference_frame": "configs/reference/parking.jpg",
+      "lines": [
+        {
+          "name": "lot_entrance",
+          "a": [1262, 236],
+          "b": [1209, 276],
+          "forward": "in",
+          "backward": "out"
+        }
+      ],
+      "zones": [
+        {
+          "name": "rows",
+          "polygon": [
+            [8, 290],
+            [1018, 264],
+            [1463, 305],
+            [1907, 410],
+            [1907, 410],
+            [1903, 1071],
+            [10, 1062]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "entrance",
+      "rtsp_url": "rtsp://localhost:8554/entrance",
+      "reference_frame": "configs/reference/entrance.jpg",
+      "zones": [
+        {
+          "name": "ramp",
+          "polygon": [
+            [440, 630],
+            [468, 563],
+            [495, 440],
+            [772, 443],
+            [775, 641],
+            [948, 714],
+            [1248, 698],
+            [1378, 1066],
+            [708, 1063],
+            [337, 1071]
+          ]
+        }
+      ],
+      "lines": [
+        {
+          "name": "door",
+          "a": [392, 1062],
+          "b": [466, 629],
+          "forward": "in",
+          "backward": "out"
+        }
+      ]
+    },
+    {
+      "id": "waiting",
+      "rtsp_url": "rtsp://localhost:8554/waiting",
+      "reference_frame": "configs/reference/waiting.jpg",
+      "zones": [
+        {
+          "name": "seating",
+          "polygon": [
+            [1907, 1071],
+            [419, 1057],
+            [443, 611],
+            [380, 378],
+            [921, 201],
+            [1916, 392]
+          ]
+        }
+      ]
+    }
   ]
 }
