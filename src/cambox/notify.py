@@ -33,6 +33,7 @@ BACKOFF = (5.0, 15.0, 60.0)
 class Message:
     text: str
     video: Path | None = None
+    photo: Path | None = None
 
 
 class BotApi:
@@ -51,6 +52,18 @@ class BotApi:
             data={"chat_id": self.chat_id, "text": text},
             timeout=self.timeout,
         )
+        r.raise_for_status()
+
+    def send_photo(self, path: Path, caption: str) -> None:
+        import requests
+
+        with open(path, "rb") as fh:
+            r = requests.post(
+                f"{self._base}/sendPhoto",
+                data={"chat_id": self.chat_id, "caption": caption},
+                files={"photo": (path.name, fh, "image/jpeg")},
+                timeout=self.timeout,
+            )
         r.raise_for_status()
 
     def send_video(self, path: Path, caption: str) -> None:
@@ -104,9 +117,11 @@ class TelegramNotifier:
             return None
         return cls(BotApi(token, chat), cfg.burst_limit, cfg.burst_clips)
 
-    def send(self, text: str, video: Path | None = None) -> None:
+    def send(
+        self, text: str, video: Path | None = None, photo: Path | None = None
+    ) -> None:
         with self._lock:
-            self._queue.append(Message(text, video))
+            self._queue.append(Message(text, video, photo))
         self._wake.set()
 
     @property
@@ -138,6 +153,8 @@ class TelegramNotifier:
             try:
                 if item.video is not None:
                     self.api.send_video(item.video, item.text)
+                elif item.photo is not None:
+                    self.api.send_photo(item.photo, item.text)
                 else:
                     self.api.send_message(item.text)
             except Exception as e:  # noqa: BLE001  (any transport error: keep and retry)

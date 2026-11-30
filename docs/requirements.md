@@ -151,6 +151,19 @@ Every alert is one Telegram message to the configured group:
   focus: send "Camera `yard`: view has changed" with the reference and the
   current frame side by side, and pause the rules on that camera until the
   view matches the reference again or an operator re-arms it.
+  The comparison must not react to weather, season, time of day or objects
+  that come and go (parked cars, snow, leaves); it must look at fixed
+  structure such as building corners, gates and fences. Where a scene has
+  little of it, the installer can mark the parts of the frame to use
+  (`landmarks` in `site.json`, drawn with the zone editor).
+  What the officer does with the message: the picture shows the reference
+  on the left and the camera now on the right. If the camera was knocked or
+  turned, return it to its home position (the preset on the camera or the
+  NVR, usually "Home" or preset 1); the rules resume on their own once the
+  view matches again. If the new position is wanted, the zones must be
+  redrawn on the new view (zone editor with `--grab`, which also stores the
+  new reference frame) and the service restarted. There is nothing to
+  "confirm" in the chat; the box re-arms itself from the picture.
 - **Box health.** If the process restarts, send one message after it comes
   back with the uptime before the restart.
 
@@ -193,7 +206,7 @@ events the pilot must produce, and the ones it must not.
 | `yard`, `2018-03-05.10-25-00` | R1 fires once when the white minivan turns into the driveway and enters `apron` at about 03:41 | no R2: the van waits about 80 s for the door, which is a normal arrival; no second R1 while the van stands still; no alert for the parked car on the right |
 | `yard`, `yard_wait` | R1 at about 03:41 as above; R2 fires once at about 06:51, 3 min after the van came to rest in `apron` | no second R2 while the van keeps standing; nothing after it has driven in |
 | `yard`, `2018-03-05.10-30-00` | nothing after the door closes at about 00:50 | no alerts for the whole remaining 4 min |
-| `yard`, `2018-03-07.16-50-07` | "view changed" health alert; rules paused | no R1 for the person in the door niche |
+| `yard`, `2018-03-07.16-50-07` | "view changed" health alert at the second check (00:30; the scene is shifted by about 230 px against the reference); rules paused for the whole clip | no R1 for the person in the door niche |
 | `parking`, `2018-03-07.16-50-06` | R3 counts 3 vehicles in (about 01:29, 01:33, 04:17) and 1 out (about 00:35); R4 fires if any person stays in `rows` longer than the threshold (measured stays: 36 s at 00:54, 25 s at 01:26, 24 s at 02:20, 24 s at 00:12) | no R3 counts for the staff standing on the driveway or for a car stopping and jittering on the line; no R4 for people walking straight through |
 | `entrance`, `2018-03-07.16-50-06` | R6 counts the crowd that leaves in the first 20 s (17 people, walking out in a dense stream; the pilot counts 18, one track split in two) and one more person out at about 03:00 | no R5: nobody stays 90 s; no alerts from the tree branches in the empty 3 min |
 | `waiting`, `2018-03-07.16-50-00` | R7 fires once at about 03:58 when the headcount in `seating` stays above 6 (the room has 6 to 10 people, most of the time 6 or 7; from about 03:30 on 8 or more); no R8 before the clip ends | R7 must not flap: at most one R7/R8 pair per 5 min clip |
@@ -201,9 +214,13 @@ events the pilot must produce, and the ones it must not.
 Health checks on the stand:
 
 - Stop the `yard` stream for 90 s: one offline alert after 60 s, one back
-  online alert after the stream returns.
+  online alert after the stream returns (verified on the stand by pausing
+  the RTSP publisher: "offline since 17:48:51" came 63 s after the last
+  frame, "back online (offline for 1 min)" 3 s after the publisher resumed).
 - Replace the `yard` stream with the 2018-03-07 clip: one "view changed"
   alert within 60 s, no R1/R2 while it plays.
+- Restart the service: one "cambox restarted" message with the previous
+  run's start and last-seen time.
 
 ## 10. Out of scope for the pilot
 

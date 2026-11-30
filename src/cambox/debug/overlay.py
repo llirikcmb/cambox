@@ -30,6 +30,7 @@ TRACK_COLORS = {"person": (80, 220, 80), "bicycle": (200, 200, 80)}  # others: v
 VEHICLE_COLOR = (80, 120, 255)
 FLASH = (255, 255, 255)
 ALERT = (60, 60, 255)  # BGR: red
+LANDMARK = (200, 200, 200)  # BGR: grey, for the view-check landmarks
 
 
 @dataclass
@@ -56,6 +57,7 @@ class FrameInfo:
     now: float = 0.0
     fmt: Callable[[float], str] = lambda t: ""
     clock_label: str = ""
+    paused: str = ""  # why the rules are paused ("view changed"), if they are
 
 
 def _label(
@@ -138,6 +140,16 @@ def draw_shapes(
         flashing = {
             ev.line for ts, ev in info.recent if info.now - ts < info.flash_seconds
         }
+    for lm in camera.landmarks:
+        if lm.name != skip:
+            pts = np.array(lm.polygon, dtype=np.int32)
+            cv2.polylines(img, [pts], True, LANDMARK, 1, cv2.LINE_AA)
+            _label(
+                img,
+                f"landmark {lm.name}",
+                (int(pts[:, 0].min()), int(pts[:, 1].min())),
+                LANDMARK,
+            )
     for zone in camera.zones:
         if zone.name != skip:
             active = info is not None and zone.name in info.active_zones
@@ -246,4 +258,12 @@ def draw(frame: np.ndarray, camera: Camera, info: FrameInfo) -> np.ndarray:
         info.clock_label or None,
     )
     draw_event_log(out, info)
+    if info.paused:
+        text = f"RULES PAUSED: {info.paused}"
+        (w, h), _ = cv2.getTextSize(text, _FONT, 1.0, 3)
+        x = (out.shape[1] - w) // 2
+        cv2.rectangle(
+            out, (x - 12, 50), (x + w + 12, 50 + h + 20), (0, 0, 0), cv2.FILLED
+        )
+        cv2.putText(out, text, (x, 50 + h + 8), _FONT, 1.0, ALERT, 3, cv2.LINE_AA)
     return out

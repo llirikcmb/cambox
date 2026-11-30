@@ -18,6 +18,7 @@ import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from cambox.health import HealthEvent
 from cambox.rules import Alert, Crossing, Stay
 
 SCHEMA = """
@@ -35,10 +36,15 @@ CREATE TABLE IF NOT EXISTS samples (
     ts TEXT NOT NULL, camera TEXT NOT NULL, fps REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS summaries (
     day TEXT PRIMARY KEY, sent_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS health (
+    ts TEXT NOT NULL, camera TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY, started TEXT NOT NULL, last_seen TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS crossings_ts ON crossings (ts);
 CREATE INDEX IF NOT EXISTS stays_ts ON stays (ts);
 CREATE INDEX IF NOT EXISTS alerts_ts ON alerts (ts);
 CREATE INDEX IF NOT EXISTS samples_ts ON samples (ts);
+CREATE INDEX IF NOT EXISTS health_ts ON health (ts);
 """
 
 
@@ -104,6 +110,31 @@ class Store:
     def sample(self, camera: str, fps: float, when: datetime | None = None) -> None:
         self._run("INSERT INTO samples VALUES (?,?,?)", (_iso(when), camera, fps))
 
+    def health(self, event: HealthEvent, when: datetime | None = None) -> None:
+        self._run(
+            "INSERT INTO health VALUES (?,?,?,?)",
+            (_iso(when), event.camera, event.kind, event.text),
+        )
+
+    def start_run(
+        self, when: datetime | None = None
+    ) -> tuple[int, tuple[str, str] | None]:
+        """Register this run; returns its id and (started, last_seen) of the
+        previous run, if any, for the restart message."""
+        with self._lock:
+            prev = self._db.execute(
+                "SELECT started, last_seen FROM runs ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            cur = self._db.execute(
+                "INSERT INTO runs (started, last_seen) VALUES (?,?)",
+                (_iso(when), _iso(when)),
+            )
+            self._db.commit()
+            return int(cur.lastrowid), prev
+
+    def heartbeat(self, run_id: int, when: datetime | None = None) -> None:
+        self._run("UPDATE runs SET last_seen=? WHERE id=?", (_iso(when), run_id))
+
     def summary_sent(self, day: date, when: datetime | None = None) -> None:
         self._run(
             "INSERT OR REPLACE INTO summaries VALUES (?,?)",
@@ -135,6 +166,15 @@ class Store:
             (a, b),
         )
 
+    def health_counts(self, day: date) -> list[tuple[str, str, int]]:
+        """(camera, kind, n) for the day."""
+        a, b = _day_range(day)
+        return self._rows(
+            "SELECT camera, kind, COUNT(*) FROM health WHERE ts>=? AND ts<? "
+            "GROUP BY camera, kind ORDER BY 1,2",
+            (a, b),
+        )
+
     def camera_minutes(self, day: date) -> list[tuple[str, int, int, float]]:
         """(camera, minutes running, minutes without frames, mean fps while
         frames came) for the day, from the per-minute samples."""
@@ -160,6 +200,7 @@ class Store:
                 ("stays", cutoff),
                 ("alerts", cutoff),
                 ("summaries", cutoff),
+                ("health", cutoff),
                 ("samples", cutoff_samples),
             ):
                 col = "day" if table == "summaries" else "ts"

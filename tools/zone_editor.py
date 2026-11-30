@@ -6,6 +6,7 @@ Usage (from the repository root, with the camera emulator running):
     uv run tools/zone_editor.py yard --grab               # save the reference frame
     uv run tools/zone_editor.py yard --zone apron         # draw or redraw a polygon
     uv run tools/zone_editor.py parking --line lot_entrance --forward in --backward out
+    uv run tools/zone_editor.py yard --landmark facade   # where the view check looks for key points
     uv run tools/zone_editor.py yard                      # just look at what is there
     uv run tools/zone_editor.py yard --delete apron
     uv run tools/zone_editor.py yard --render data/review/yard_zones.jpg   # no window
@@ -41,7 +42,7 @@ except ImportError:  # pragma: no cover
     tkinter = None
 
 from cambox import config
-from cambox.config import Camera, Line, Zone
+from cambox.config import Camera, Landmark, Line, Zone
 from cambox.debug import overlay
 
 REFERENCE_DIR = Path("configs/reference")
@@ -105,7 +106,7 @@ class Editor:
     ) -> None:
         self.frame = frame
         self.camera = camera
-        self.kind = kind  # "zone" or "line"
+        self.kind = kind  # "zone", "line" or "landmark"
         self.name = name
         h, w = frame.shape[:2]
         self.scale = min(1.0, max_size[0] / w, max_size[1] / h)
@@ -119,6 +120,9 @@ class Editor:
         for ln in self.camera.lines:
             if ln.name == self.name and self.kind == "line":
                 self.points = [tuple(ln.a), tuple(ln.b)]
+        for lm in self.camera.landmarks:
+            if lm.name == self.name and self.kind == "landmark":
+                self.points = [tuple(p) for p in lm.polygon]
 
     def on_mouse(self, event, x, y, flags, param) -> None:
         if event == cv2.EVENT_LBUTTONDOWN:
@@ -128,9 +132,11 @@ class Editor:
         elif event == cv2.EVENT_RBUTTONDOWN and self.points:
             self.points.pop()
 
-    def current_shape(self) -> Zone | Line | None:
+    def current_shape(self) -> Zone | Line | Landmark | None:
         if self.kind == "zone" and len(self.points) >= 3:
             return Zone(name=self.name, polygon=self.points)
+        if self.kind == "landmark" and len(self.points) >= 3:
+            return Landmark(name=self.name, polygon=self.points)
         if self.kind == "line" and len(self.points) == 2:
             return Line(name=self.name, a=self.points[0], b=self.points[1])
         return None
@@ -203,7 +209,14 @@ def main() -> int:
     what = ap.add_mutually_exclusive_group()
     what.add_argument("--zone", metavar="NAME", help="draw or redraw this polygon")
     what.add_argument("--line", metavar="NAME", help="draw or redraw this line")
-    what.add_argument("--delete", metavar="NAME", help="remove this zone or line")
+    what.add_argument(
+        "--landmark",
+        metavar="NAME",
+        help="draw or redraw a polygon of fixed structure for the view check",
+    )
+    what.add_argument(
+        "--delete", metavar="NAME", help="remove this zone, line or landmark"
+    )
     ap.add_argument(
         "--forward",
         default=None,
@@ -245,11 +258,12 @@ def main() -> int:
         )
 
     if args.delete:
-        before = len(camera.zones) + len(camera.lines)
+        before = len(camera.zones) + len(camera.lines) + len(camera.landmarks)
         camera.zones = [z for z in camera.zones if z.name != args.delete]
         camera.lines = [ln for ln in camera.lines if ln.name != args.delete]
-        if before == len(camera.zones) + len(camera.lines):
-            sys.exit(f"no zone or line '{args.delete}' on camera {camera.id}")
+        camera.landmarks = [lm for lm in camera.landmarks if lm.name != args.delete]
+        if before == len(camera.zones) + len(camera.lines) + len(camera.landmarks):
+            sys.exit(f"no zone, line or landmark '{args.delete}' on camera {camera.id}")
         config.save(site, args.site)
         print(f"removed '{args.delete}' from {camera.id}")
         return 0
@@ -257,7 +271,7 @@ def main() -> int:
     frame = reference_frame(camera, args.grab)
     if args.grab:
         config.save(site, args.site)
-        if not (args.zone or args.line or args.render):
+        if not (args.zone or args.line or args.landmark or args.render):
             return 0
 
     if args.render:
@@ -275,6 +289,8 @@ def main() -> int:
         if args.zone
         else ("line", args.line)
         if args.line
+        else ("landmark", args.landmark)
+        if args.landmark
         else (None, None)
     )
     if kind is None:
@@ -298,6 +314,8 @@ def main() -> int:
         if old_zone is not None:
             shape = old_zone.model_copy(update={"polygon": shape.polygon})
         camera.zones = [z for z in camera.zones if z.name != name] + [shape]
+    elif isinstance(shape, Landmark):
+        camera.landmarks = [lm for lm in camera.landmarks if lm.name != name] + [shape]
     else:
         old_line = next((ln for ln in camera.lines if ln.name == name), None)
         if old_line is not None:

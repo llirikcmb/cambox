@@ -25,12 +25,16 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import cv2
+import numpy as np
+
 from cambox.clips import ClipRecorder
 from cambox.config import Alerting, Camera, SiteConfig
 from cambox.debug import overlay
 from cambox.debug.sinks import FfmpegSink, FileSink, StreamSink
 from cambox.detect import Detector, Track, Tracker, make_detector, make_tracker
 from cambox.events import EventLog, Summary, fmt_clock
+from cambox.health import HealthEvent, OfflineWatch, ViewCheck, side_by_side
 from cambox.notify import TelegramNotifier
 from cambox.report import ReportScheduler
 from cambox.rules import Alert, Crossing, LineCounter, ZoneOccupancy, ZoneRule
@@ -62,10 +66,14 @@ class Pipeline:
         summary: Summary | None = None,
         alerting: Alerting | None = None,
         clips: ClipRecorder | None = None,
+        view: ViewCheck | None = None,
+        on_health: Callable[[HealthEvent, np.ndarray | None], None] | None = None,
     ) -> None:
         alerting = alerting or Alerting()
         self.camera = camera
         self.clips = clips
+        self.view = view
+        self.on_health = on_health
         self.detector = detector
         self.tracker = tracker
         self.events = events
@@ -92,6 +100,12 @@ class Pipeline:
         cam = self.camera.id
         if self.clips is not None:
             self.clips.push(t, frame, self.tracks)
+        if self.view is not None:
+            event = self.view.update(frame, t)
+            if event is not None:
+                self.health(event, frame)
+            if self.view.changed:
+                return  # view changed: detection runs for the picture, rules do not
         for tr in self.tracks:
             first = self._seen.get(tr.id, (t, t))[0]
             self._seen[tr.id] = (first, t)
@@ -156,6 +170,19 @@ class Pipeline:
                     self.clips.trigger(alert)
         self.alerts = [(ts, a) for ts, a in self.alerts if t - ts < 60]
 
+    @property
+    def paused(self) -> str:
+        return "view changed" if self.view is not None and self.view.changed else ""
+
+    def health(self, event: HealthEvent, frame: np.ndarray | None = None) -> None:
+        """Record a health event (from the view check or the camera worker)."""
+        log.warning("%s: HEALTH %s: %s", self.camera.id, event.kind, event.text)
+        self.events.health(event)
+        if self.summary is not None:
+            self.summary.health.append(event)
+        if self.on_health is not None:
+            self.on_health(event, frame)
+
     def age(self, track_id: int) -> float:
         """Seconds since the track was first seen, 0 for unknown ids."""
         seen = self._seen.get(track_id)
@@ -181,6 +208,7 @@ class Pipeline:
             now=t,
             fmt=fmt,
             clock_label=clock_label,
+            paused=self.paused,
         )
 
 
@@ -205,6 +233,70 @@ def clip_recorder(
     )
 
 
+def view_check(site: SiteConfig, camera: Camera) -> ViewCheck | None:
+    """The "view changed" check for a camera, if it has a reference frame."""
+    if not camera.reference_frame:
+        log.warning("%s: no reference frame, view check disabled", camera.id)
+        return None
+    ref = cv2.imread(camera.reference_frame)
+    if ref is None:
+        log.warning(
+            "%s: cannot read %s, view check disabled", camera.id, camera.reference_frame
+        )
+        return None
+    h = site.health
+    return ViewCheck(
+        camera.id,
+        ref,
+        every=h.view_every_seconds,
+        landmarks=[[tuple(p) for p in lm.polygon] for lm in camera.landmarks],
+        min_inliers=h.view_min_inliers,
+        max_shift_px=h.view_max_shift_px,
+        max_rotation_deg=h.view_max_rotation_deg,
+        max_scale=h.view_max_scale,
+        min_sharpness=h.view_min_sharpness,
+        min_brightness=h.view_min_brightness,
+        checks=h.view_checks,
+    )
+
+
+def health_sender(
+    site: SiteConfig, camera: Camera, notifier: TelegramNotifier | None
+) -> Callable[[HealthEvent, np.ndarray | None], None]:
+    """Sends a health event to Telegram; "view changed" goes with a picture
+    of the reference and the current frame side by side."""
+
+    def send(event: HealthEvent, frame: np.ndarray | None) -> None:
+        photo = None
+        if (
+            event.kind == "view_changed"
+            and frame is not None
+            and camera.reference_frame
+        ):
+            ref = cv2.imread(camera.reference_frame)
+            if ref is not None:
+                out = Path(site.health.dir) / camera.id
+                out.mkdir(parents=True, exist_ok=True)
+                photo = out / f"{time.strftime('%Y%m%d-%H%M%S')}_view.jpg"
+                cv2.imwrite(
+                    str(photo), side_by_side(ref, frame), [cv2.IMWRITE_JPEG_QUALITY, 85]
+                )
+        if notifier is not None:
+            notifier.send(event.text, photo=photo)
+
+    return send
+
+
+def restart_text(previous: tuple[str, str]) -> str:
+    started, last_seen = (datetime.fromisoformat(x) for x in previous)
+    up = last_seen - started
+    hours = up.total_seconds() / 3600
+    return (
+        f"cambox restarted at {datetime.now():%H:%M}; the previous run was up "
+        f"{hours:.1f} h (since {started:%Y-%m-%d %H:%M}, last seen {last_seen:%H:%M})"
+    )
+
+
 def _live_wall(t: float) -> datetime:
     """Monotonic pipeline time -> local datetime."""
     return datetime.now() - timedelta(seconds=time.monotonic() - t)
@@ -218,8 +310,10 @@ class CameraWorker(threading.Thread):
         debug: DebugOptions,
         stop: threading.Event,
         store: Store | None = None,
+        offline: OfflineWatch | None = None,
     ) -> None:
         super().__init__(name=f"worker-{pipeline.camera.id}", daemon=True)
+        self.offline = offline
         self.pipeline = pipeline
         self.camera = pipeline.camera
         self.fps = fps
@@ -258,15 +352,21 @@ class CameraWorker(threading.Thread):
         processed = 0
         window_start = time.monotonic()
         last_sample = window_start
+        last_new = 0.0
         try:
             while not self._stopping.is_set():
                 seq, frame = self.reader.latest()
                 now = time.monotonic()
+                if self.offline is not None:
+                    event = self.offline.update(now - last_new < 2.0, now, self._wall)
+                    if event is not None:
+                        self.pipeline.health(event)
                 if frame is not None:
                     if self.debug.enabled and not self._sinks:
                         self._open_sinks(*frame.shape[:2])
                     if seq != last_seq:
                         last_seq = seq
+                        last_new = now
                         self.pipeline.process(frame, now)
                         processed += 1
                     if self._sinks:
@@ -332,12 +432,14 @@ def run(
     events = EventLog(events_path, wall_clock=True, store=store)
     rate = fps or site.processing_fps
     notifier = TelegramNotifier.from_env(site.telegram) if telegram else None
+    run_id, previous = store.start_run()
     report = ReportScheduler(
         store,
         site,
         notifier.send
         if notifier
         else lambda text: log.info("daily summary:\n%s", text),
+        run_id=run_id,
     )
     workers = [
         CameraWorker(
@@ -348,14 +450,27 @@ def run(
                 events,
                 alerting=site.alerting,
                 clips=clip_recorder(site, c, rate, _live_wall, notifier),
+                view=view_check(site, c),
+                on_health=health_sender(site, c, notifier),
             ),
             rate,
             debug,
             stop,
             store,
+            OfflineWatch(
+                c.id,
+                site.health.offline_after_seconds,
+                site.health.offline_remind_seconds,
+            ),
         )
         for c in cameras
     ]
+    if previous is not None:
+        text = restart_text(previous)
+        log.warning("HEALTH restart: %s", text)
+        store.health(HealthEvent("box", "restart", text, time.monotonic()))
+        if notifier is not None:
+            notifier.send(text)
     log.info("%s: starting %d camera(s) at %g fps", site.site_name, len(workers), rate)
     for w in workers:
         w.start()
@@ -414,6 +529,8 @@ def replay(
         summary,
         alerting=site.alerting,
         clips=clips,
+        view=view_check(site, camera),
+        on_health=health_sender(site, camera, notifier),
     )
     sink: FileSink | None = None
     log.info(

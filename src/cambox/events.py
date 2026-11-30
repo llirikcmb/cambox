@@ -15,6 +15,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from cambox.health import HealthEvent
 from cambox.rules import Alert, Crossing, Stay
 from cambox.store import Store
 
@@ -100,6 +101,19 @@ class EventLog:
             }
         )
 
+    def health(self, event: HealthEvent) -> None:
+        if self.store is not None:
+            self.store.health(event)
+        self._write(
+            {
+                "t": round(event.t, 2),
+                "camera": event.camera,
+                "type": "health",
+                "kind": event.kind,
+                "text": event.text,
+            }
+        )
+
     def close(self) -> None:
         if self._fh is not None:
             self._fh.close()
@@ -111,6 +125,7 @@ class Summary:
     crossings: list[Crossing] = field(default_factory=list)
     stays: list[Stay] = field(default_factory=list)
     alerts: list[Alert] = field(default_factory=list)
+    health: list[HealthEvent] = field(default_factory=list)
 
     def report(self, min_stay: float = 10.0) -> str:
         out: list[str] = []
@@ -118,6 +133,10 @@ class Summary:
         for a in self.alerts:
             who = f"  #{a.track_id}" if a.track_id is not None else ""
             out.append(f"  {fmt_clock(a.t)}  {a.rule}  {a.text}{who}")
+        if self.health:
+            out.append("health:")
+            for h in self.health:
+                out.append(f"  {fmt_clock(h.t)}  {h.kind}  {h.text}")
         counts = Counter((c.line, c.direction) for c in self.crossings)
         lines = sorted({c.line for c in self.crossings})
         out.append("lines:" if lines else "lines: no crossings")

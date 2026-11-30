@@ -54,6 +54,15 @@ class Line(BaseModel):
     cooldown_seconds: float = Field(default=3.0, ge=0)
 
 
+class Landmark(BaseModel):
+    """A polygon with fixed structure (facade, gate, fence) in which the
+    "view changed" check looks for its key points. Optional: with none
+    drawn, the whole frame is used."""
+
+    name: str
+    polygon: list[Point] = Field(min_length=3)
+
+
 class Rule(BaseModel):
     """One alert rule of the brief (section 4) bound to a zone.
 
@@ -120,6 +129,7 @@ class Camera(BaseModel):
     zones: list[Zone] = []
     lines: list[Line] = []
     rules: list[Rule] = []
+    landmarks: list[Landmark] = []
 
     @model_validator(mode="after")
     def unique_shape_names(self):
@@ -192,6 +202,32 @@ class TrackerConfig(BaseModel):
     fuse_score: bool = True
 
 
+class Health(BaseModel):
+    """Health checks (brief, section 6)."""
+
+    offline_after_seconds: float = Field(default=60, gt=0)
+    offline_remind_seconds: float = Field(default=3600, gt=0)
+    # View check against the reference frame: every `view_every_seconds`,
+    # `view_checks` bad (or good) checks in a row switch the state. Key
+    # points of the reference (inside the camera's landmarks, if any) are
+    # matched in the current frame and a homography is fitted. The view is
+    # bad when fewer than `view_min_inliers` points agree (lens covered,
+    # scene unrecognisable) or the fitted motion exceeds `view_max_shift_px`
+    # (full-frame pixels), `view_max_rotation_deg` or `view_max_scale`
+    # (relative zoom). Sharpness is compared with the camera's own recent
+    # frames, only while the image is brighter than `view_min_brightness`
+    # (0-255), and is bad under `view_min_sharpness` of the recent median.
+    view_every_seconds: float = Field(default=30, gt=0)
+    view_checks: int = Field(default=2, ge=1)
+    view_min_inliers: int = Field(default=15, ge=4)
+    view_max_shift_px: float = Field(default=40, gt=0)
+    view_max_rotation_deg: float = Field(default=2.0, gt=0)
+    view_max_scale: float = Field(default=0.05, gt=0)
+    view_min_sharpness: float = Field(default=0.3, ge=0, le=1)
+    view_min_brightness: float = Field(default=40, ge=0, le=255)
+    dir: str = "data/health"  # side-by-side pictures for "view changed"
+
+
 class Report(BaseModel):
     """Daily summary and history retention (brief, section 7)."""
 
@@ -212,8 +248,8 @@ class SiteConfig(BaseModel):
     clips: Clips = Clips()
     telegram: Telegram = Telegram()
     report: Report = Report()
+    health: Health = Health()
     db: str = "data/cambox.db"  # SQLite history; the daily summary is built from it
-    offline_after_seconds: int = 60
     # Frames per second taken from each camera for processing. The cameras
     # deliver 25-30, the rest is dropped (brief, section 8).
     processing_fps: float = Field(default=10, gt=0)
@@ -244,7 +280,8 @@ _WORDS = re.compile(r'\[\s+("[a-z_]+"(?:,\s+"[a-z_]+")*)\s+\]')
 def save(site: SiteConfig, path: str | Path) -> None:
     """Write site.json, keeping whatever else the file holds.
 
-    Only the per-camera `reference_frame`, `zones` and `lines` are replaced;
+    Only the per-camera `reference_frame`, `zones`, `lines` and `landmarks`
+    are replaced;
     other keys and their order stay as the author wrote them. Points are
     printed as `[x, y]` on one line.
     """
@@ -259,7 +296,7 @@ def save(site: SiteConfig, path: str | Path) -> None:
         entry = by_id.setdefault(cam.id, {"id": cam.id, "rtsp_url": cam.rtsp_url})
         if cam.reference_frame:
             entry["reference_frame"] = cam.reference_frame
-        for key in ("zones", "lines"):
+        for key in ("zones", "lines", "landmarks"):
             shapes = [s.model_dump() for s in getattr(cam, key)]
             if shapes or key in entry:
                 entry[key] = shapes

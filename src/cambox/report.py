@@ -57,6 +57,14 @@ def build_report(store: Store, day: date, site: SiteConfig) -> str:
         )
     else:
         lines.append("alerts: none")
+    health = store.health_counts(day)
+    if health:
+        per_cam: dict[str, list[str]] = {}
+        for cam, kind, n in health:
+            per_cam.setdefault(cam, []).append(f"{kind} x{n}")
+        lines.append(
+            "health: " + "; ".join(f"{c} {', '.join(v)}" for c, v in per_cam.items())
+        )
     minutes = store.camera_minutes(day)
     if minutes:
         running = max(m for _, m, _, _ in minutes)
@@ -90,11 +98,13 @@ class ReportScheduler(threading.Thread):
         send: Callable[[str], None],
         at: time | None = None,
         clock: Callable[[], datetime] = datetime.now,
+        run_id: int | None = None,
     ) -> None:
         super().__init__(name="report", daemon=True)
         self.store = store
         self.site = site
         self.send = send
+        self.run_id = run_id  # heartbeat target, for the restart message
         self.at = at or parse_time(site.report.at)
         self.clock = clock
         self._stop = threading.Event()
@@ -136,6 +146,8 @@ class ReportScheduler(threading.Thread):
     def run(self) -> None:
         while not self._stop.is_set():
             try:
+                if self.run_id is not None:
+                    self.store.heartbeat(self.run_id)
                 self.tick()
             except Exception:  # a bad day must not kill the thread
                 log.exception("daily summary failed")

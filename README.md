@@ -34,6 +34,40 @@ uv run cambox replay yard --file data/streams/yard_wait.mkv --telegram
 ```
 
 
+## Health alerts
+
+Three things are watched besides the scenes themselves:
+
+- **Camera offline.** No new frame for 60 s: "Camera yard is offline since
+  17:48:51"; a reminder at most once an hour while it lasts; "back online
+  (offline for 7 min)" when frames resume. Offline minutes also go into the
+  daily summary.
+- **Camera view changed.** Every 30 s the current frame is compared with the
+  reference frame the zones were drawn on. ORB key points of the reference
+  (inside the camera's `landmarks` polygons if any were drawn, otherwise the
+  whole frame) are matched in the current frame and a homography is fitted
+  with RANSAC. The decision is about geometry, never about how similar the
+  pictures look: fewer than 15 agreeing points means the scene is not
+  recognisable (lens covered or blinded), a motion of the image centre above
+  40 px, a rotation above 2 degrees or a zoom change above 5 % means the
+  camera moved. Sharpness is compared with the camera's own recent frames
+  and only in daylight, so dusk and fog are not "out of focus". Two checks
+  in a row switch the state; the alert carries the reference and the current
+  frame side by side and tells the officer what to do (return the camera to
+  its home preset, or redraw the zones if the new view is intended); the
+  rules of that camera stay paused until two checks match again.
+  Measured on the stand: the re-aimed `yard_smoker` clip gives 300 agreeing
+  points but a 230 px shift and a 5 % zoom change; the same parking lot on
+  another day, in other light and with other cars, still gives 80 to 130
+  points and a shift under 9 px; synthetic tests on the yard reference with
+  gamma 0.5 and 2.2, a quarter of the brightness, half the frame in shadow,
+  "snow" on the ground and sensor noise all keep 700 to 1600 points and a
+  shift of 0 px, while 20 px of shift, 3 degrees of rotation, 8 % of zoom,
+  a blurred lens and a covered lens are each caught by their own criterion.
+  Thresholds live under `health` in `site.json`.
+- **Restart.** After a restart the box reports when the previous run started
+  and when it was last seen alive.
+
 ## History and daily summary
 
 Crossings, stays, alerts and a per-minute sample of each camera's processing
