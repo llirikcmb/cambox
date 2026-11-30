@@ -74,7 +74,9 @@ class Detector(Protocol):
 
     names: dict[int, str]  # class id -> COCO name
 
-    def warmup(self, imgsz: int | None = None) -> None: ...
+    def warmup(
+        self, imgsz: int | None = None, frame_hw: tuple[int, int] | None = None
+    ) -> None: ...
 
     def detect(self, frame: np.ndarray, imgsz: int | None = None) -> Detections: ...
 

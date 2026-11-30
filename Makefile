@@ -24,7 +24,13 @@ CLIP ?= $(CAM)
 replay: ## replay data/streams/$(CLIP).mkv as camera $(CAM), e.g. make replay CAM=yard CLIP=yard_wait
 	uv run cambox replay $(CAM) --file data/streams/$(CLIP).mkv --debug-write --events data/events/$(CLIP).jsonl
 
+export: ## build TensorRT FP16 engines for the input sizes in site.json (minutes, on the target GPU)
+	uv run cambox export
+
+bench: ## detector benchmark, PyTorch vs TensorRT, prints a Markdown table
+	uv run tools/bench.py
+
 test: ## run the test suite
 	uv run pytest -q
 
-.PHONY: help mediamtx streams-build streams debug replay test
+.PHONY: help mediamtx streams-build streams debug replay export bench test

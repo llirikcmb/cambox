@@ -110,6 +110,19 @@ def main(argv: list[str] | None = None) -> int:
         help="send the alert clips to the configured Telegram group",
     )
 
+    p_exp = sub.add_parser(
+        "export",
+        help="build TensorRT FP16 engines for every input size used in site.json",
+    )
+    p_exp.add_argument("--site", default="configs/site.json", help="path to site.json")
+    p_exp.add_argument(
+        "--imgsz",
+        type=int,
+        nargs="*",
+        help="sizes to build instead of those in site.json",
+    )
+    p_exp.add_argument("--force", action="store_true", help="rebuild existing engines")
+
     p_sum = sub.add_parser(
         "summary",
         help="print (or send) the daily summary for a day from the SQLite history",
@@ -153,6 +166,27 @@ def main(argv: list[str] | None = None) -> int:
                 or "-"
             )
             print(f"  {cam.id:<12} {cam.rtsp_url}  shapes: {shapes}")
+        return 0
+
+    if args.command == "export":
+        import cv2
+
+        from cambox.detect.yolo import export_engine, input_shape
+
+        shapes = set()
+        sizes = args.imgsz or sorted(
+            {c.imgsz or site.detector.imgsz for c in site.cameras}
+        )
+        for cam in site.cameras:
+            hw = None
+            if cam.reference_frame:
+                ref = cv2.imread(cam.reference_frame)
+                hw = ref.shape[:2] if ref is not None else None
+            for size in sizes if args.imgsz else [cam.imgsz or site.detector.imgsz]:
+                shapes.add(input_shape(size, hw))
+        for shape in sorted(shapes):
+            print(f"engine for input {shape[0]}x{shape[1]}: ", end="", flush=True)
+            print(export_engine(site.detector.model, shape, args.force))
         return 0
 
     if args.command == "summary":

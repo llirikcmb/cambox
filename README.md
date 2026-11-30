@@ -86,7 +86,42 @@ uv run cambox summary --date 2026-11-30
 ```
 
 
-## Known limitations
+## Performance
+
+The detector runs as a TensorRT FP16 engine when `detector.tensorrt` is on
+and `cambox export` has built the engines for the input shapes in use; a
+size without an engine falls back to the PyTorch model. Engines are tied to
+the GPU model, driver and TensorRT version, so they are built on the box,
+not shipped. Inputs are rectangular (the short side follows the camera's
+aspect ratio, rounded up to 32), the same shape PyTorch uses, so no time is
+spent on padding. Measured with `tools/bench.py` on 100 frames of the
+parking clip, RTX 3050 Laptop 4 GB, YOLO11n, TensorRT 10.16:
+
+| input | engine | median ms | p95 ms | inference ms | det/frame | GPU MiB |
+|---|---|---|---|---|---|---|
+| 384x640 | PyTorch FP16 | 4.6 | 5.3 | 3.0 | 34.5 | 198 |
+| 384x640 | TensorRT FP16 | 2.5 | 2.8 | 1.0 | 34.4 | 222 |
+| 736x1280 | PyTorch FP16 | 9.4 | 9.8 | 6.1 | 38.0 | 256 |
+| 736x1280 | TensorRT FP16 | 6.3 | 6.8 | 3.1 | 38.0 | 256 |
+
+"median ms" is the whole call from a BGR frame to boxes on the CPU; the
+inference itself halves (3.0 to 1.0 ms at 640, 6.1 to 3.1 ms at 1280), the
+rest is letterboxing and NMS on the CPU and does not change. Detections per
+frame are identical, so the engines can be used for the acceptance tests;
+the parking replay gives the same counts and stays on both.
+
+The whole box on the stand, four 1080p cameras at 10 fps each (two of them
+at 1280 px input), 100 s samples of `nvidia-smi` and `ps`:
+
+| detector | GPU utilisation | GPU memory | process CPU | process RSS |
+|---|---|---|---|---|
+| PyTorch FP16 | 19 % | 351 MiB | 1.3 cores | 2.8 GB |
+| TensorRT FP16 | 11 % | 233 MiB | 1.2 cores | 2.5 GB |
+
+The CPU side is RTSP decoding (four 30 fps H.264 streams through OpenCV),
+tracking and the rules; most of the RSS is the CUDA runtime and the clip
+buffers (2 s of 720p frames per camera).
+
 
 **Far row of the parking lot.** The `parking` camera looks across the lot
 almost level with the ground, so a person standing in the far row is hidden

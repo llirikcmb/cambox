@@ -183,6 +183,10 @@ class DetectorConfig(BaseModel):
     # (0.25) and uses the weak detections to keep existing tracks alive.
     conf: float = Field(default=0.1, gt=0, lt=1)
     half: bool = True  # FP16 on GPU
+    # Use TensorRT engines built by `cambox export` (one per input size and
+    # aspect ratio, next to the .pt file); falls back to the .pt model for
+    # any size without an engine.
+    tensorrt: bool = False
     device: str = "auto"  # "auto", "cpu", "0", ...
     # COCO class ids kept: person, bicycle, car, motorcycle, bus, truck
     classes: list[int] = [0, 1, 2, 3, 5, 7]

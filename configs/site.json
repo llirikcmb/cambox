@@ -1,6 +1,7 @@
 {
   "site_name": "Oakfield Campus (development stand)",
   "processing_fps": 10,
+  "detector": { "tensorrt": true },
   "alerting": {
     "release_seconds": 30,
     "cooldown_seconds": 60,

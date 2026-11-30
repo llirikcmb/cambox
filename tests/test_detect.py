@@ -32,3 +32,15 @@ def test_tracker_handles_empty_frames():
     tracker = make_tracker(TrackerConfig(), {0: "person"})
     tracker.update(_det([[0, 0, 10, 10]]))
     assert tracker.update(_det([])) == []
+
+
+def test_input_shape_and_engine_name():
+    from cambox.detect.yolo import engine_path, input_shape
+
+    assert input_shape(640, (1080, 1920)) == (384, 640)
+    assert input_shape(1280, (1080, 1920)) == (736, 1280)
+    assert input_shape(640, (1920, 1080)) == (640, 384)  # portrait camera
+    assert input_shape(640, None) == (384, 640)  # 16:9 when unknown
+    assert str(engine_path("models/yolo11n.pt", (384, 640))) == (
+        "models/yolo11n_384x640_fp16.engine"
+    )
