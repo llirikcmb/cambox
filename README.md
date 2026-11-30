@@ -13,6 +13,23 @@ footage from the public MEVA dataset stands in for the cameras.
 Read it here: [docs/requirements.md](docs/requirements.md).
 
 
+## Known limitations
+
+**Far row of the parking lot.** The `parking` camera looks across the lot
+almost level with the ground, so a person standing in the far row is hidden
+behind the parked cars from the waist down and is 25 to 35 px tall in a 1080p
+frame. The dwell rule R4 works reliably in the near row and in the lane
+between the rows; in the far row the detector sees the person only in gaps
+between cars, tracks break and the measured stay is shorter than the real
+one or missing. This is a matter of camera placement, not model size:
+in a replay of the stand-in clip yolo11n, yolo11s and yolo11m at 1280 px
+input find the same far-row people (0.30, 0.34 and 0.35 per frame) and
+produce the same stays, the larger models only with higher confidence and at
+1.6x and 3.3x the inference time. The recommendation for a real
+deployment is a second camera for that lot, mounted higher or at the end of
+the rows so that it looks along them and the cars do not shield the people.
+
+
 ## Licensing
 
 This project is licensed under the **GNU Affero General Public License v3.0** (see [LICENSE](LICENSE)). The licence is dictated by the default detector, [Ultralytics YOLO11](https://github.com/ultralytics/ultralytics), which is AGPL-3.0; for a closed-source deployment you need either an [Ultralytics Enterprise License](https://www.ultralytics.com/license) or a detector under a permissive licence (RF-DETR, YOLOX, D-FINE are Apache-2.0) plugged into `src/cambox/detect/`. Sample footage is from the [MEVA dataset](https://mevadata.org) (CC BY 4.0). Not legal advice.
