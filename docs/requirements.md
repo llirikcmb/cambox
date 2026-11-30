@@ -48,6 +48,7 @@ Extra footage kept for negative tests (same cameras, other days):
 |---|---|
 | `yard`, staff member smoking in the door niche for two minutes, must not alert; camera angle differs slightly from the pilot clips, must trigger the "view changed" check | `2018-03-07.16-50-07.16-55-07.hospital.G301` |
 | `parking`, group of six people crossing the lot, one car arriving | `2018-03-05.10-25-00.10-30-00.school.G424` |
+| `yard`, a vehicle waiting at the gate for more than 3 min, for R2. MEVA has no such stay, so `scripts/build_streams.sh` makes one from the pilot footage: the 6 s in which nothing moves (the van stands alone, the niche door has closed behind the driver, the garage door has not started to open) are repeated 30 times, the rest of the clip is unchanged | `yard_wait`, built from `2018-03-05.10-25-00.10-30-00.hospital.G301` |
 
 ## 3. Zones
 
@@ -100,7 +101,7 @@ want for the pilot.
 | Id | Camera | Rule | Threshold | Alert text (example) |
 |---|---|---|---|---|
 | R1 | `yard` | A person or vehicle enters `apron` | immediate, after the track is at least 1 s old | "Yard: vehicle at the garage doors" |
-| R2 | `yard` | A vehicle stays inside `apron` | longer than 60 s | "Yard: vehicle waiting at the gate for 1 min" |
+| R2 | `yard` | A vehicle stays inside `apron` | longer than 3 min (a normal arrival waits 1 to 2 min for the door to open and must not alert) | "Yard: vehicle waiting at the gate for 3 min" |
 | R3 | `parking` | A vehicle crosses `lot_entrance` | per crossing, counted in both directions | no alert; counts go to the daily summary |
 | R4 | `parking` | A person stays inside `rows` | longer than 45 s | "Parking: person between cars for 45 s" |
 | R5 | `entrance` | A person stays inside `ramp` | longer than 90 s | "Entrance A: person at the door for 90 s" |
@@ -189,7 +190,8 @@ events the pilot must produce, and the ones it must not.
 
 | Camera, clip | Expected | Must not happen |
 |---|---|---|
-| `yard`, `2018-03-05.10-25-00` | R1 fires once when the white minivan turns into the driveway and enters `apron` at about 03:41; R2 fires once at about 04:51 while it waits for the door | no second R1 while the van stands still; no alert for the parked car on the right |
+| `yard`, `2018-03-05.10-25-00` | R1 fires once when the white minivan turns into the driveway and enters `apron` at about 03:41 | no R2: the van waits about 80 s for the door, which is a normal arrival; no second R1 while the van stands still; no alert for the parked car on the right |
+| `yard`, `yard_wait` | R1 at about 03:41 as above; R2 fires once at about 06:51, 3 min after the van came to rest in `apron` | no second R2 while the van keeps standing; nothing after it has driven in |
 | `yard`, `2018-03-05.10-30-00` | nothing after the door closes at about 00:50 | no alerts for the whole remaining 4 min |
 | `yard`, `2018-03-07.16-50-07` | "view changed" health alert; rules paused | no R1 for the person in the door niche |
 | `parking`, `2018-03-07.16-50-06` | R3 counts 3 vehicles in (about 01:29, 01:33, 04:17) and 1 out (about 00:35); R4 fires if any person stays in `rows` longer than the threshold (measured stays: 36 s at 00:54, 25 s at 01:26, 24 s at 02:20, 24 s at 00:12) | no R3 counts for the staff standing on the driveway or for a car stopping and jittering on the line; no R4 for people walking straight through |

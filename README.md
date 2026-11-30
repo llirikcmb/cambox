@@ -26,10 +26,11 @@ collapsed into one summary message plus the 3 most recent clips.
 Setup: create a bot with `@BotFather`, add it to the group, copy
 `.env.example` to `.env` and fill in the token and the group's chat id. The
 box runs without Telegram when the variables are missing. The quickest check
-of the bot is a replay, which sends the alerts of the stand-in clip:
+of the bot is a replay, which sends the alerts of a stand-in clip; the long
+wait at the gate produces both an R1 and an R2 clip:
 
 ```
-uv run cambox replay yard --telegram
+uv run cambox replay yard --file data/streams/yard_wait.mkv --telegram
 ```
 
 

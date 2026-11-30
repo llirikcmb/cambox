@@ -50,6 +50,8 @@ paths:
   # Negative-test footage: published only while somebody is reading it.
   yard_smoker:
     runOnDemand: scripts/publish_stream.sh
+  yard_wait:
+    runOnDemand: scripts/publish_stream.sh
   parking_group:
     runOnDemand: scripts/publish_stream.sh
 

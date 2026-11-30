@@ -41,7 +41,7 @@
           "type": "dwell",
           "zone": "apron",
           "watch": ["vehicle"],
-          "seconds": 60,
+          "seconds": 180,
           "text": "Yard: vehicle waiting at the gate for {duration}"
         }
       ]
