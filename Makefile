@@ -30,7 +30,15 @@ export: ## build TensorRT FP16 engines for the input sizes in site.json (minutes
 bench: ## detector benchmark, PyTorch vs TensorRT, prints a Markdown table
 	uv run tools/bench.py
 
+HOURS ?= 12
+soak: ## run the box for $(HOURS) h, sampling memory, CPU and GPU every minute into data/soak/
+	uv run tools/soak.py --hours $(HOURS) -- --no-telegram
+
+SOAK_CSV ?= $(lastword $(sort $(wildcard data/soak/*.csv)))
+soak-report: ## summary and chart of the latest soak run (or SOAK_CSV=path)
+	uv run tools/soak_report.py $(SOAK_CSV)
+
 test: ## run the test suite
 	uv run pytest -q
 
-.PHONY: help mediamtx streams-build streams debug replay export bench test
+.PHONY: help mediamtx streams-build streams debug replay export bench soak soak-report test

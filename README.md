@@ -122,6 +122,20 @@ The CPU side is RTSP decoding (four 30 fps H.264 streams through OpenCV),
 tracking and the rules; most of the RSS is the CUDA runtime and the clip
 buffers (2 s of 720p frames per camera).
 
+## Soak test
+
+The brief asks for 12 hours on four streams with no growth in memory and no
+restarts. `make soak` (or `uv run tools/soak.py --hours 12`) runs the box as
+a child process against the stand and samples it once a minute into
+`data/soak/<start>.csv`: RSS, CPU of the last minute, threads, open file
+descriptors, GPU memory of the process, GPU utilisation and the disk used by
+clips. A crash is logged and the box is started again so the run keeps
+collecting; the report counts those restarts. `make soak-report` prints the
+summary (memory slope per hour after the first hour of warm-up, per-camera
+fps and offline minutes from the SQLite history, alerts, restarts) and
+draws a chart. The 12-hour result will be added here once the run is done.
+
+## Known limitations
 
 **Far row of the parking lot.** The `parking` camera looks across the lot
 almost level with the ground, so a person standing in the far row is hidden
