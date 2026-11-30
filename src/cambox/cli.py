@@ -7,6 +7,7 @@ import logging
 import sys
 from pathlib import Path
 
+from dotenv import load_dotenv
 from pydantic import ValidationError
 
 from cambox import app, config
@@ -59,7 +60,12 @@ def main(argv: list[str] | None = None) -> int:
         "--events",
         type=Path,
         metavar="FILE",
-        help="append crossings and stays to this JSONL file",
+        help="append crossings, stays and alerts to this JSONL file",
+    )
+    p_run.add_argument(
+        "--no-telegram",
+        action="store_true",
+        help="write clips but do not send them even if the bot is configured",
     )
 
     p_rep = sub.add_parser(
@@ -96,10 +102,16 @@ def main(argv: list[str] | None = None) -> int:
         "--events",
         type=Path,
         metavar="FILE",
-        help="write crossings and stays to this JSONL file",
+        help="write crossings, stays and alerts to this JSONL file",
+    )
+    p_rep.add_argument(
+        "--telegram",
+        action="store_true",
+        help="send the alert clips to the configured Telegram group",
     )
 
     args = parser.parse_args(argv)
+    load_dotenv()  # TELEGRAM_* from ./.env, if present; never overrides the environment
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
@@ -149,6 +161,7 @@ def main(argv: list[str] | None = None) -> int:
             args.debug_write,
             args.debug_dir,
             args.events,
+            telegram=args.telegram,
         )
 
     debug = app.DebugOptions(
@@ -157,7 +170,14 @@ def main(argv: list[str] | None = None) -> int:
         rtsp_base=args.debug_url,
         out_dir=args.debug_dir,
     )
-    return app.run(site, args.camera, debug, fps=args.fps, events_path=args.events)
+    return app.run(
+        site,
+        args.camera,
+        debug,
+        fps=args.fps,
+        events_path=args.events,
+        telegram=not args.no_telegram,
+    )
 
 
 if __name__ == "__main__":

@@ -13,6 +13,26 @@ footage from the public MEVA dataset stands in for the cameras.
 Read it here: [docs/requirements.md](docs/requirements.md).
 
 
+## Alerts in Telegram
+
+Every alert becomes one message in a Telegram group: a clip of about 5 s
+(2 s before the trigger, 3 s after, 720p, with the zone and the triggering
+box drawn on it) and a caption with the rule text, the camera and the local
+time. Clips are also kept on disk under `data/clips/<camera>/` for 7 days or
+5 GB, whichever comes first. If Telegram is unreachable, alerts queue up and
+are sent oldest first when it is back; more than 10 queued alerts are
+collapsed into one summary message plus the 3 most recent clips.
+
+Setup: create a bot with `@BotFather`, add it to the group, copy
+`.env.example` to `.env` and fill in the token and the group's chat id. The
+box runs without Telegram when the variables are missing. The quickest check
+of the bot is a replay, which sends the alerts of the stand-in clip:
+
+```
+uv run cambox replay yard --telegram
+```
+
+
 ## Known limitations
 
 **Far row of the parking lot.** The `parking` camera looks across the lot

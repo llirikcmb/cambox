@@ -20,14 +20,18 @@ import logging
 import signal
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 
+from cambox.clips import ClipRecorder
 from cambox.config import Alerting, Camera, SiteConfig
 from cambox.debug import overlay
 from cambox.debug.sinks import FfmpegSink, FileSink, StreamSink
 from cambox.detect import Detector, Track, Tracker, make_detector, make_tracker
 from cambox.events import EventLog, Summary, fmt_clock
+from cambox.notify import TelegramNotifier
 from cambox.rules import Alert, Crossing, LineCounter, ZoneOccupancy, ZoneRule
 from cambox.stream.reader import FileReader, RtspReader
 
@@ -55,9 +59,11 @@ class Pipeline:
         events: EventLog,
         summary: Summary | None = None,
         alerting: Alerting | None = None,
+        clips: ClipRecorder | None = None,
     ) -> None:
         alerting = alerting or Alerting()
         self.camera = camera
+        self.clips = clips
         self.detector = detector
         self.tracker = tracker
         self.events = events
@@ -82,6 +88,8 @@ class Pipeline:
         self.tracks = self.tracker.update(detections)
         self.infer_ms = (time.perf_counter() - t0) * 1000
         cam = self.camera.id
+        if self.clips is not None:
+            self.clips.push(t, frame, self.tracks)
         for tr in self.tracks:
             first = self._seen.get(tr.id, (t, t))[0]
             self._seen[tr.id] = (first, t)
@@ -142,8 +150,9 @@ class Pipeline:
                 if self.summary is not None:
                     self.summary.alerts.append(alert)
                 self.alerts.append((t, alert))
+                if self.clips is not None:
+                    self.clips.trigger(alert)
         self.alerts = [(ts, a) for ts, a in self.alerts if t - ts < 60]
-        # Next stage goes here: alerts -> Telegram.
 
     def age(self, track_id: int) -> float:
         """Seconds since the track was first seen, 0 for unknown ids."""
@@ -171,6 +180,32 @@ class Pipeline:
             fmt=fmt,
             clock_label=clock_label,
         )
+
+
+def clip_recorder(
+    site: SiteConfig,
+    camera: Camera,
+    fps: float,
+    wall: Callable[[float], datetime],
+    notifier: TelegramNotifier | None,
+) -> ClipRecorder:
+    """A recorder whose finished clips go to Telegram with the brief's caption:
+    rule text, camera, local time."""
+
+    def on_clip(alert: Alert, path: Path) -> None:
+        if notifier is None:
+            return
+        when = wall(alert.t).strftime("%H:%M:%S")
+        notifier.send(f"{alert.text}\n{camera.id}, {when}", path)
+
+    return ClipRecorder(
+        camera, site.clips, fps, lambda t: wall(t).strftime("%Y%m%d-%H%M%S"), on_clip
+    )
+
+
+def _live_wall(t: float) -> datetime:
+    """Monotonic pipeline time -> local datetime."""
+    return datetime.now() - timedelta(seconds=time.monotonic() - t)
 
 
 class CameraWorker(threading.Thread):
@@ -266,6 +301,7 @@ def run(
     debug: DebugOptions,
     fps: float | None = None,
     events_path: Path | None = None,
+    telegram: bool = True,
 ) -> int:
     cameras = site.cameras
     if camera_ids:
@@ -284,6 +320,7 @@ def run(
         detector.warmup(size)
     events = EventLog(events_path, wall_clock=True)
     rate = fps or site.processing_fps
+    notifier = TelegramNotifier.from_env(site.telegram) if telegram else None
     workers = [
         CameraWorker(
             Pipeline(
@@ -292,6 +329,7 @@ def run(
                 make_tracker(site.tracker, detector.names),
                 events,
                 alerting=site.alerting,
+                clips=clip_recorder(site, c, rate, _live_wall, notifier),
             ),
             rate,
             debug,
@@ -308,6 +346,8 @@ def run(
     for w in workers:
         w.join(timeout=15)
     events.close()
+    if notifier is not None:
+        notifier.close()
     return 0
 
 
@@ -319,14 +359,31 @@ def replay(
     debug_write: bool = False,
     debug_dir: Path = Path("data/debug"),
     events_path: Path | None = None,
+    telegram: bool = False,
 ) -> int:
-    """Process one video file as camera `camera_id`; print a summary at the end."""
+    """Process one video file as camera `camera_id`; print a summary at the end.
+
+    Clips are written as in a live run; with `telegram` they are also sent,
+    which is the easiest way to try the bot. Clip time stamps count from the
+    start of the file."""
     camera = site.camera(camera_id)
     reader = FileReader(str(path), fps or site.processing_fps)
     detector = make_detector(site.detector)
     detector.warmup(camera.imgsz or site.detector.imgsz)
     summary = Summary()
     events = EventLog(events_path)
+    notifier = TelegramNotifier.from_env(site.telegram) if telegram else None
+
+    def wall(t: float) -> datetime:
+        return datetime(2000, 1, 1) + timedelta(seconds=t)
+
+    clips = ClipRecorder(
+        camera,
+        site.clips,
+        reader.fps,
+        lambda t: f"replay-{fmt_clock(t).replace(':', 'm')[:-2]}s",
+        clip_recorder(site, camera, reader.fps, wall, notifier).on_clip,
+    )
     pipeline = Pipeline(
         camera,
         detector,
@@ -334,6 +391,7 @@ def replay(
         events,
         summary,
         alerting=site.alerting,
+        clips=clips,
     )
     sink: FileSink | None = None
     log.info(
@@ -365,9 +423,12 @@ def replay(
                 log.info("%s processed", fmt_clock(t))
                 next_report += 60.0
     finally:
+        clips.flush()
         if sink is not None:
             sink.close()
         events.close()
+        if notifier is not None:
+            notifier.close(timeout=120)
     elapsed = time.monotonic() - started
     speed = reader.duration / elapsed if elapsed > 0 else 0
     print(

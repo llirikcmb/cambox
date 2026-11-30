@@ -140,8 +140,27 @@ class Camera(BaseModel):
 
 
 class Telegram(BaseModel):
-    chat_id: str
+    """Where alerts go. Token and chat id are secrets, so they are read from
+    the environment (a `.env` file in the working directory is loaded at
+    start-up); if either is missing, the box runs without Telegram."""
+
     bot_token_env: str = "TELEGRAM_BOT_TOKEN"
+    chat_id_env: str = "TELEGRAM_CHAT_ID"
+    # Alerts that pile up while Telegram is unreachable: above this many,
+    # one summary message plus the most recent clips are sent instead.
+    burst_limit: int = Field(default=10, ge=1)
+    burst_clips: int = Field(default=3, ge=0)
+
+
+class Clips(BaseModel):
+    """Alert clips (brief, sections 5 and 8)."""
+
+    dir: str = "data/clips"
+    pre_seconds: float = Field(default=2.0, ge=0)
+    post_seconds: float = Field(default=3.0, ge=0)
+    max_width: int = Field(default=1280, ge=320)  # clips are downscaled to this
+    keep_days: float = Field(default=7, gt=0)
+    max_gb: float = Field(default=5.0, gt=0)
 
 
 class DetectorConfig(BaseModel):
@@ -179,8 +198,8 @@ class SiteConfig(BaseModel):
     detector: DetectorConfig = DetectorConfig()
     tracker: TrackerConfig = TrackerConfig()
     alerting: Alerting = Alerting()
-    # Optional for now so that the development stand runs without a bot.
-    telegram: Telegram | None = None
+    clips: Clips = Clips()
+    telegram: Telegram = Telegram()
     offline_after_seconds: int = 60
     # Frames per second taken from each camera for processing. The cameras
     # deliver 25-30, the rest is dropped (brief, section 8).
