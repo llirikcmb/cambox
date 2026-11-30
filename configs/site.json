@@ -1,6 +1,11 @@
 {
   "site_name": "Oakfield Campus (development stand)",
   "processing_fps": 10,
+  "alerting": {
+    "release_seconds": 30,
+    "cooldown_seconds": 60,
+    "debounce_seconds": 1.0
+  },
   "cameras": [
     {
       "id": "yard",
@@ -22,6 +27,22 @@
           "grace_seconds": 1.5,
           "handover_seconds": 5.0,
           "handover_px": 100
+        }
+      ],
+      "rules": [
+        {
+          "id": "R1",
+          "type": "enter",
+          "zone": "apron",
+          "text": "Yard: {kind} at the garage doors"
+        },
+        {
+          "id": "R2",
+          "type": "dwell",
+          "zone": "apron",
+          "watch": ["vehicle"],
+          "seconds": 60,
+          "text": "Yard: vehicle waiting at the gate for {duration}"
         }
       ]
     },
@@ -58,12 +79,23 @@
           "handover_seconds": 5.0,
           "handover_px": 100
         }
+      ],
+      "rules": [
+        {
+          "id": "R4",
+          "type": "dwell",
+          "zone": "rows",
+          "watch": ["person"],
+          "seconds": 45,
+          "text": "Parking: person between cars for {duration}"
+        }
       ]
     },
     {
       "id": "entrance",
       "rtsp_url": "rtsp://localhost:8554/entrance",
       "reference_frame": "configs/reference/entrance.jpg",
+      "imgsz": 1280,
       "zones": [
         {
           "name": "ramp",
@@ -88,12 +120,22 @@
       "lines": [
         {
           "name": "door",
-          "a": [392, 1062],
-          "b": [466, 629],
+          "a": [669, 1069],
+          "b": [686, 629],
           "forward": "in",
           "backward": "out",
           "watch": ["person", "vehicle"],
           "cooldown_seconds": 3.0
+        }
+      ],
+      "rules": [
+        {
+          "id": "R5",
+          "type": "dwell",
+          "zone": "ramp",
+          "watch": ["person"],
+          "seconds": 90,
+          "text": "Entrance A: person at the door for {duration}"
         }
       ]
     },
@@ -116,6 +158,20 @@
           "grace_seconds": 1.5,
           "handover_seconds": 5.0,
           "handover_px": 100
+        }
+      ],
+      "rules": [
+        {
+          "id": "R7",
+          "type": "crowd",
+          "zone": "seating",
+          "watch": ["person"],
+          "limit": 6,
+          "seconds": 30,
+          "clear_seconds": 60,
+          "clear_id": "R8",
+          "text": "Waiting room: {count} people, over the limit",
+          "clear_text": "Waiting room: back to normal ({count} people)"
         }
       ]
     }

@@ -60,6 +60,9 @@ class YoloDetector:
                 imgsz=imgsz or self.cfg.imgsz,
                 conf=self.cfg.conf,
                 classes=self.cfg.classes,
+                # One box per object even when it scores as car and truck
+                # at once; the rules do not tell vehicle classes apart.
+                agnostic_nms=True,
                 device=self.device,
                 quantize="fp16" if self.half else None,
                 verbose=False,

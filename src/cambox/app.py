@@ -23,12 +23,12 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from cambox.config import Camera, SiteConfig
+from cambox.config import Alerting, Camera, SiteConfig
 from cambox.debug import overlay
 from cambox.debug.sinks import FfmpegSink, FileSink, StreamSink
 from cambox.detect import Detector, Track, Tracker, make_detector, make_tracker
 from cambox.events import EventLog, Summary, fmt_clock
-from cambox.rules import Crossing, LineCounter, ZoneOccupancy
+from cambox.rules import Alert, Crossing, LineCounter, ZoneOccupancy, ZoneRule
 from cambox.stream.reader import FileReader, RtspReader
 
 log = logging.getLogger(__name__)
@@ -54,7 +54,9 @@ class Pipeline:
         tracker: Tracker,
         events: EventLog,
         summary: Summary | None = None,
+        alerting: Alerting | None = None,
     ) -> None:
+        alerting = alerting or Alerting()
         self.camera = camera
         self.detector = detector
         self.tracker = tracker
@@ -62,11 +64,16 @@ class Pipeline:
         self.summary = summary
         self.lines = [LineCounter(ln) for ln in camera.lines]
         self.zones = [ZoneOccupancy(z) for z in camera.zones]
+        by_name = {z.zone.name: z for z in self.zones}
+        self.rules = [
+            ZoneRule(r, camera.id, by_name[r.zone], alerting) for r in camera.rules
+        ]
         self.tracks: list[Track] = []
         self.infer_ms = 0.0
-        self.recent: list[
-            tuple[float, Crossing]
-        ] = []  # (t, event) for the debug picture
+        # (t, event) lists for the debug picture, kept for a minute.
+        self.recent: list[tuple[float, Crossing]] = []
+        self.alerts: list[tuple[float, Alert]] = []
+        self._seen: dict[int, tuple[float, float]] = {}  # track id -> first, last t
 
     def process(self, frame, t: float) -> None:
         """Run one new frame taken at pipeline time `t` through all stages."""
@@ -75,6 +82,10 @@ class Pipeline:
         self.tracks = self.tracker.update(detections)
         self.infer_ms = (time.perf_counter() - t0) * 1000
         cam = self.camera.id
+        for tr in self.tracks:
+            first = self._seen.get(tr.id, (t, t))[0]
+            self._seen[tr.id] = (first, t)
+        self._seen = {k: v for k, v in self._seen.items() if t - v[1] < 60}
         for zone in self.zones:
             zone.update(self.tracks, t)
             for new_id, dist, age, lost_id in zone.misses:
@@ -124,7 +135,20 @@ class Pipeline:
                     self.summary.crossings.append(ev)
                 self.recent.append((t, ev))
         self.recent = [(ts, ev) for ts, ev in self.recent if t - ts < 60]
-        # Next stages go here: alert rules R1-R8 -> Telegram.
+        for rule in self.rules:
+            for alert in rule.update(t, self.age):
+                log.info("%s: ALERT %s: %s", cam, alert.rule, alert.text)
+                self.events.alert(cam, alert)
+                if self.summary is not None:
+                    self.summary.alerts.append(alert)
+                self.alerts.append((t, alert))
+        self.alerts = [(ts, a) for ts, a in self.alerts if t - ts < 60]
+        # Next stage goes here: alerts -> Telegram.
+
+    def age(self, track_id: int) -> float:
+        """Seconds since the track was first seen, 0 for unknown ids."""
+        seen = self._seen.get(track_id)
+        return 0.0 if seen is None else seen[1] - seen[0]
 
     def frame_info(
         self, t: float, fps: float, fmt, clock_label: str
@@ -140,6 +164,8 @@ class Pipeline:
             line_counts={c.line.name: c.counts for c in self.lines},
             zone_counts={z.zone.name: len(z.inside) for z in self.zones},
             recent=self.recent,
+            alerts=self.alerts,
+            active_zones={r.cfg.zone for r in self.rules if r.active},
             dwell=dwell,
             now=t,
             fmt=fmt,
@@ -260,7 +286,13 @@ def run(
     rate = fps or site.processing_fps
     workers = [
         CameraWorker(
-            Pipeline(c, detector, make_tracker(site.tracker, detector.names), events),
+            Pipeline(
+                c,
+                detector,
+                make_tracker(site.tracker, detector.names),
+                events,
+                alerting=site.alerting,
+            ),
             rate,
             debug,
             stop,
@@ -296,7 +328,12 @@ def replay(
     summary = Summary()
     events = EventLog(events_path)
     pipeline = Pipeline(
-        camera, detector, make_tracker(site.tracker, detector.names), events, summary
+        camera,
+        detector,
+        make_tracker(site.tracker, detector.names),
+        events,
+        summary,
+        alerting=site.alerting,
     )
     sink: FileSink | None = None
     log.info(

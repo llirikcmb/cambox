@@ -1,8 +1,8 @@
 """Event output shared by live runs and replays.
 
-`EventLog` appends one JSON object per line to a file (crossings and
-finished stays, with the stream time `t` and, for live runs, the wall-clock
-time). `Summary` accumulates the same events in memory and renders the
+`EventLog` appends one JSON object per line to a file (crossings, finished
+stays and alerts, with the stream time `t` and, for live runs, the
+wall-clock time). `Summary` accumulates the same events in memory and renders the
 report printed at the end of a replay. Both are deliberately plain so that
 two runs can be diffed.
 """
@@ -15,7 +15,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from cambox.rules import Crossing, Stay
+from cambox.rules import Alert, Crossing, Stay
 
 
 def fmt_clock(t: float) -> str:
@@ -67,6 +67,23 @@ class EventLog:
             }
         )
 
+    def alert(self, camera: str, alert: Alert) -> None:
+        self._write(
+            {
+                "t": round(alert.t, 2),
+                "camera": camera,
+                "type": "alert",
+                "rule": alert.rule,
+                "zone": alert.zone,
+                "text": alert.text,
+                "track": alert.track_id,
+                "label": alert.label,
+                "seconds": None if alert.seconds is None else round(alert.seconds, 1),
+                "count": alert.count,
+                "clear": alert.clear,
+            }
+        )
+
     def close(self) -> None:
         if self._fh is not None:
             self._fh.close()
@@ -77,9 +94,14 @@ class EventLog:
 class Summary:
     crossings: list[Crossing] = field(default_factory=list)
     stays: list[Stay] = field(default_factory=list)
+    alerts: list[Alert] = field(default_factory=list)
 
     def report(self, min_stay: float = 10.0) -> str:
         out: list[str] = []
+        out.append("alerts:" if self.alerts else "alerts: none")
+        for a in self.alerts:
+            who = f"  #{a.track_id}" if a.track_id is not None else ""
+            out.append(f"  {fmt_clock(a.t)}  {a.rule}  {a.text}{who}")
         counts = Counter((c.line, c.direction) for c in self.crossings)
         lines = sorted({c.line for c in self.crossings})
         out.append("lines:" if lines else "lines: no crossings")

@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -54,6 +54,61 @@ class Line(BaseModel):
     cooldown_seconds: float = Field(default=3.0, ge=0)
 
 
+class Rule(BaseModel):
+    """One alert rule of the brief (section 4) bound to a zone.
+
+    `enter`: alert as soon as a watched object is inside the zone (R1).
+    `dwell`: alert when a watched object has been inside for `seconds` (R2,
+    R4, R5); the caption gets the measured time.
+    `crowd`: alert when more than `limit` watched objects are inside for
+    `seconds` (R7), and an all-clear when the count has been back under the
+    limit for `clear_seconds` (R8).
+
+    Every rule produces one alert per episode: the episode starts when the
+    condition becomes true and ends when it has been false for
+    `release_seconds`; after an alert the rule is silent for
+    `cooldown_seconds`; a track younger than `debounce_seconds` is ignored.
+    The three defaults come from `SiteConfig.alerting`.
+    Line crossings (R3, R6) are counts, not rules; see `Line`.
+    """
+
+    id: str  # R1, R2, ... as used in alerts and the summary
+    type: Literal["enter", "dwell", "crowd"]
+    zone: str
+    # Object kinds the rule reacts to; defaults to the zone's `watch`.
+    watch: list[str] | None = None
+    # Caption template. Placeholders: {camera}, {zone}, {kind}, {label},
+    # {duration} (dwell), {count} (crowd).
+    text: str = ""
+    seconds: float = Field(default=0, ge=0)  # dwell threshold / crowd hold time
+    limit: int = Field(default=0, ge=0)  # crowd: alert above this many
+    # crowd: the headcount is the median over this window, so that a person
+    # the detector drops for a few frames does not reset the hold timer.
+    smooth_seconds: float = Field(default=3.0, ge=0)
+    clear_seconds: float = Field(default=60, ge=0)
+    clear_id: str | None = None  # crowd: id of the all-clear alert (R8)
+    clear_text: str = ""
+    release_seconds: float | None = Field(default=None, ge=0)
+    cooldown_seconds: float | None = Field(default=None, ge=0)
+    debounce_seconds: float | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def thresholds_present(self):
+        if self.type == "dwell" and self.seconds <= 0:
+            raise ValueError(f"rule {self.id}: dwell needs seconds > 0")
+        if self.type == "crowd" and self.limit <= 0:
+            raise ValueError(f"rule {self.id}: crowd needs limit > 0")
+        return self
+
+
+class Alerting(BaseModel):
+    """Episode behaviour shared by all rules (brief, section 4)."""
+
+    release_seconds: float = Field(default=30, ge=0)
+    cooldown_seconds: float = Field(default=60, ge=0)
+    debounce_seconds: float = Field(default=1.0, ge=0)
+
+
 class Camera(BaseModel):
     id: str
     rtsp_url: str
@@ -64,12 +119,23 @@ class Camera(BaseModel):
     imgsz: int | None = Field(default=None, ge=320)
     zones: list[Zone] = []
     lines: list[Line] = []
+    rules: list[Rule] = []
 
     @model_validator(mode="after")
     def unique_shape_names(self):
         names = [z.name for z in self.zones] + [ln.name for ln in self.lines]
         if len(names) != len(set(names)):
             raise ValueError(f"camera {self.id}: zone and line names must be unique")
+        zones = {z.name for z in self.zones}
+        ids = []
+        for r in self.rules:
+            if r.zone not in zones:
+                raise ValueError(
+                    f"camera {self.id}: rule {r.id} uses unknown zone {r.zone!r}"
+                )
+            ids += [r.id] + ([r.clear_id] if r.clear_id else [])
+        if len(ids) != len(set(ids)):
+            raise ValueError(f"camera {self.id}: rule ids must be unique")
         return self
 
 
@@ -112,6 +178,7 @@ class SiteConfig(BaseModel):
     cameras: list[Camera] = Field(min_length=1)
     detector: DetectorConfig = DetectorConfig()
     tracker: TrackerConfig = TrackerConfig()
+    alerting: Alerting = Alerting()
     # Optional for now so that the development stand runs without a bot.
     telegram: Telegram | None = None
     offline_after_seconds: int = 60

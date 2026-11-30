@@ -5,7 +5,8 @@ zone editor and the debug output. With a `FrameInfo` it also shows zone
 occupancy, line counters and highlights a line that was just crossed.
 `draw_tracks` adds the tracked boxes with ids and anchor points, flashing
 the one that triggered an event, `draw_hud` the one-line status and
-`draw_event_log` the last crossings. Rule timers will follow with the rules.
+`draw_event_log` the last crossings and alerts. A zone whose rule is in
+an active episode is drawn in red.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import numpy as np
 
 from cambox.config import Camera, Line, Zone
 from cambox.detect import Track
-from cambox.rules import Crossing
+from cambox.rules import Alert, Crossing
 
 _FONT = cv2.FONT_HERSHEY_SIMPLEX
 ZONE_COLOR = (0, 200, 255)  # BGR: amber
@@ -28,6 +29,7 @@ HIGHLIGHT = (0, 255, 0)
 TRACK_COLORS = {"person": (80, 220, 80), "bicycle": (200, 200, 80)}  # others: vehicles
 VEHICLE_COLOR = (80, 120, 255)
 FLASH = (255, 255, 255)
+ALERT = (60, 60, 255)  # BGR: red
 
 
 @dataclass
@@ -42,6 +44,8 @@ class FrameInfo:
     )  # line -> label -> n
     zone_counts: dict[str, int] = field(default_factory=dict)  # zone -> tracks inside
     recent: list[tuple[float, Crossing]] = field(default_factory=list)
+    alerts: list[tuple[float, Alert]] = field(default_factory=list)
+    active_zones: set[str] = field(default_factory=set)  # zones with a live episode
     dwell: dict[int, list[tuple[str, float]]] = field(
         default_factory=dict
     )  # track -> [(zone, s)]  # (wall time, event)
@@ -136,8 +140,12 @@ def draw_shapes(
         }
     for zone in camera.zones:
         if zone.name != skip:
+            active = info is not None and zone.name in info.active_zones
             draw_zone(
-                img, zone, count=info.zone_counts.get(zone.name) if info else None
+                img,
+                zone,
+                color=ALERT if active else ZONE_COLOR,
+                count=info.zone_counts.get(zone.name) if info else None,
             )
     for line in camera.lines:
         if line.name != skip:
@@ -196,17 +204,27 @@ def draw_hud(
 
 
 def draw_event_log(img: np.ndarray, info: FrameInfo) -> None:
-    """Last crossings as text lines in the bottom-left corner, newest at the bottom."""
-    lines = [
-        f"{info.fmt(ts)}  {ev.line} {ev.direction}  #{ev.track_id} {ev.label}"
+    """Last crossings and alerts as text lines in the bottom-left corner,
+    newest at the bottom; alerts stay visible longer and are red."""
+    rows = [
+        (
+            ts,
+            f"{info.fmt(ts)}  {ev.line} {ev.direction}  #{ev.track_id} {ev.label}",
+            FLASH,
+        )
         for ts, ev in info.recent
         if info.now - ts < info.log_seconds
-    ][-4:]
+    ] + [
+        (ts, f"{info.fmt(ts)}  {a.rule}  {a.text}", ALERT)
+        for ts, a in info.alerts
+        if info.now - ts < 4 * info.log_seconds
+    ]
+    rows.sort(key=lambda r: r[0])
     y = img.shape[0] - 16
-    for text in reversed(lines):
+    for _, text, color in reversed(rows[-5:]):
         (w, h), _ = cv2.getTextSize(text, _FONT, 0.7, 2)
         cv2.rectangle(img, (8, y - h - 8), (8 + w + 12, y + 6), (0, 0, 0), cv2.FILLED)
-        cv2.putText(img, text, (14, y), _FONT, 0.7, FLASH, 2, cv2.LINE_AA)
+        cv2.putText(img, text, (14, y), _FONT, 0.7, color, 2, cv2.LINE_AA)
         y -= h + 18
 
 

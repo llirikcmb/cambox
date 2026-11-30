@@ -81,10 +81,12 @@ says what each zone means so that whoever redraws it knows the intent.
 
 - **Zone `ramp`**: the landing in front of the door plus the ramp, down to
   where the path meets the lawn.
-- **Line `door`**: across the threshold between the covered area in front
-  of the door (the door itself is hidden under the canopy) and the open
-  landing. Forward direction is "in", towards the door; crossings the
-  other way are "out".
+- **Line `door`**: across the landing near its right edge, just before the
+  steps. The door itself is hidden under the canopy and people stepping out
+  from under it are only half visible, so the line sits where they are in
+  full view; it stays off the steps because the tree branches there would
+  hide it in summer. Forward direction is "in", towards the door; crossings
+  the other way are "out".
 
 ### `waiting`
 
@@ -115,6 +117,9 @@ Rule behaviour that applies to every rule:
   60 s even if a new episode starts.
 - **Debounce.** A track has to exist for at least 1 s (configurable) before
   it can trigger anything, to ignore one-frame detections.
+- **Headcount smoothing.** For R7/R8 the number of people is the median over
+  the last 3 s, so that one person the detector misses for a few frames does
+  not reset the 30 s timer.
 - **Anchor point.** "Inside a zone" is decided by the bottom centre of the
   bounding box (the feet or the wheels), not the box centre.
 - **Schedule (optional).** A rule can be limited to a time window, for
@@ -184,12 +189,12 @@ events the pilot must produce, and the ones it must not.
 
 | Camera, clip | Expected | Must not happen |
 |---|---|---|
-| `yard`, `2018-03-05.10-25-00` | R1 fires once when the white minivan turns into the driveway and enters `apron` around 03:30; R2 fires once around 04:30 while it waits for the door | no second R1 while the van stands still; no alert for the parked car on the right |
+| `yard`, `2018-03-05.10-25-00` | R1 fires once when the white minivan turns into the driveway and enters `apron` at about 03:41; R2 fires once at about 04:51 while it waits for the door | no second R1 while the van stands still; no alert for the parked car on the right |
 | `yard`, `2018-03-05.10-30-00` | nothing after the door closes at about 00:50 | no alerts for the whole remaining 4 min |
 | `yard`, `2018-03-07.16-50-07` | "view changed" health alert; rules paused | no R1 for the person in the door niche |
 | `parking`, `2018-03-07.16-50-06` | R3 counts 3 vehicles in (about 01:29, 01:33, 04:17) and 1 out (about 00:35); R4 fires if any person stays in `rows` longer than the threshold (measured stays: 36 s at 00:54, 25 s at 01:26, 24 s at 02:20, 24 s at 00:12) | no R3 counts for the staff standing on the driveway or for a car stopping and jittering on the line; no R4 for people walking straight through |
-| `entrance`, `2018-03-07.16-50-06` | R6 counts about 12 people out in the first 40 s; one more at about 03:00 | no R5: nobody stays 90 s; no alerts from the tree branches in the empty 3 min |
-| `waiting`, `2018-03-07.16-50-00` | R7 fires if the headcount in `seating` exceeds 6 for 30 s (the room has 5 to 8 people; the exact result is part of the test) | R7 must not flap: at most one R7/R8 pair per 5 min clip |
+| `entrance`, `2018-03-07.16-50-06` | R6 counts the crowd that leaves in the first 20 s (17 people, walking out in a dense stream; the pilot counts 18, one track split in two) and one more person out at about 03:00 | no R5: nobody stays 90 s; no alerts from the tree branches in the empty 3 min |
+| `waiting`, `2018-03-07.16-50-00` | R7 fires once at about 03:58 when the headcount in `seating` stays above 6 (the room has 6 to 10 people, most of the time 6 or 7; from about 03:30 on 8 or more); no R8 before the clip ends | R7 must not flap: at most one R7/R8 pair per 5 min clip |
 
 Health checks on the stand:
 
