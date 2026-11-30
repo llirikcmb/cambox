@@ -124,7 +124,7 @@
           "b": [686, 629],
           "forward": "in",
           "backward": "out",
-          "watch": ["person", "vehicle"],
+          "watch": ["person"],
           "cooldown_seconds": 3.0
         }
       ],

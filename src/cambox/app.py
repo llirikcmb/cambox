@@ -32,7 +32,9 @@ from cambox.debug.sinks import FfmpegSink, FileSink, StreamSink
 from cambox.detect import Detector, Track, Tracker, make_detector, make_tracker
 from cambox.events import EventLog, Summary, fmt_clock
 from cambox.notify import TelegramNotifier
+from cambox.report import ReportScheduler
 from cambox.rules import Alert, Crossing, LineCounter, ZoneOccupancy, ZoneRule
+from cambox.store import Store
 from cambox.stream.reader import FileReader, RtspReader
 
 log = logging.getLogger(__name__)
@@ -215,6 +217,7 @@ class CameraWorker(threading.Thread):
         fps: float,
         debug: DebugOptions,
         stop: threading.Event,
+        store: Store | None = None,
     ) -> None:
         super().__init__(name=f"worker-{pipeline.camera.id}", daemon=True)
         self.pipeline = pipeline
@@ -222,6 +225,7 @@ class CameraWorker(threading.Thread):
         self.fps = fps
         self.debug = debug
         self._stopping = stop
+        self.store = store
         self.reader = RtspReader(self.camera.id, self.camera.rtsp_url)
         self._sinks: list[FfmpegSink] = []
         self.measured_fps = 0.0
@@ -253,6 +257,7 @@ class CameraWorker(threading.Thread):
         last_seq = -1
         processed = 0
         window_start = time.monotonic()
+        last_sample = window_start
         try:
             while not self._stopping.is_set():
                 seq, frame = self.reader.latest()
@@ -278,6 +283,11 @@ class CameraWorker(threading.Thread):
                     self.measured_fps = processed / (now - window_start)
                     processed = 0
                     window_start = now
+                if self.store is not None and now - last_sample >= 60.0:
+                    # One row per minute: the daily summary derives running
+                    # time, offline minutes and average fps from these.
+                    self.store.sample(self.camera.id, self.measured_fps)
+                    last_sample = now
 
                 next_tick += period
                 if (
@@ -318,9 +328,17 @@ def run(
     detector = make_detector(site.detector)
     for size in {c.imgsz or site.detector.imgsz for c in cameras}:
         detector.warmup(size)
-    events = EventLog(events_path, wall_clock=True)
+    store = Store(site.db)
+    events = EventLog(events_path, wall_clock=True, store=store)
     rate = fps or site.processing_fps
     notifier = TelegramNotifier.from_env(site.telegram) if telegram else None
+    report = ReportScheduler(
+        store,
+        site,
+        notifier.send
+        if notifier
+        else lambda text: log.info("daily summary:\n%s", text),
+    )
     workers = [
         CameraWorker(
             Pipeline(
@@ -334,20 +352,24 @@ def run(
             rate,
             debug,
             stop,
+            store,
         )
         for c in cameras
     ]
     log.info("%s: starting %d camera(s) at %g fps", site.site_name, len(workers), rate)
     for w in workers:
         w.start()
+    report.start()
     while not stop.is_set():
         stop.wait(1.0)
     log.info("stopping")
+    report.stop()
     for w in workers:
         w.join(timeout=15)
     events.close()
     if notifier is not None:
         notifier.close()
+    store.close()
     return 0
 
 

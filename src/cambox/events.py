@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from cambox.rules import Alert, Crossing, Stay
+from cambox.store import Store
 
 
 def fmt_clock(t: float) -> str:
@@ -24,9 +25,18 @@ def fmt_clock(t: float) -> str:
 
 
 class EventLog:
-    def __init__(self, path: Path | None, wall_clock: bool = False) -> None:
+    """Writes each event to a JSONL file (if `path`) and to the SQLite store
+    (if `store`); either may be absent."""
+
+    def __init__(
+        self,
+        path: Path | None,
+        wall_clock: bool = False,
+        store: Store | None = None,
+    ) -> None:
         self.path = path
         self.wall_clock = wall_clock
+        self.store = store
         self._fh = None
         if path is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -41,6 +51,8 @@ class EventLog:
         self._fh.flush()
 
     def crossing(self, camera: str, ev: Crossing) -> None:
+        if self.store is not None:
+            self.store.crossing(camera, ev)
         self._write(
             {
                 "t": round(ev.t, 2),
@@ -54,6 +66,8 @@ class EventLog:
         )
 
     def stay(self, camera: str, stay: Stay) -> None:
+        if self.store is not None:
+            self.store.stay(camera, stay)
         self._write(
             {
                 "t": round(stay.end, 2),
@@ -68,6 +82,8 @@ class EventLog:
         )
 
     def alert(self, camera: str, alert: Alert) -> None:
+        if self.store is not None:
+            self.store.alert(camera, alert)
         self._write(
             {
                 "t": round(alert.t, 2),

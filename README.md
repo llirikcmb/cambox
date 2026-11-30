@@ -34,6 +34,24 @@ uv run cambox replay yard --file data/streams/yard_wait.mkv --telegram
 ```
 
 
+## History and daily summary
+
+Crossings, stays, alerts and a per-minute sample of each camera's processing
+rate go to a SQLite file (`data/cambox.db` by default). At 07:00 local time
+(`report.at` in `site.json`) the box sends one message with yesterday's
+numbers: vehicles and people in and out per line, alerts per rule and
+camera, running time, average fps and offline minutes per camera, and the
+disk used by clips. A summary missed while the box was down is sent when it
+comes back, never twice. History is kept for a year and the per-minute
+samples for 90 days (`report.keep_days`, `report.keep_samples_days`), older
+rows are deleted at start-up and after each summary, so the file stops
+growing at a few hundred megabytes. The same text can be rebuilt for any day:
+
+```
+uv run cambox summary --date 2026-11-30
+```
+
+
 ## Known limitations
 
 **Far row of the parking lot.** The `parking` camera looks across the lot

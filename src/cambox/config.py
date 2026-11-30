@@ -192,6 +192,17 @@ class TrackerConfig(BaseModel):
     fuse_score: bool = True
 
 
+class Report(BaseModel):
+    """Daily summary and history retention (brief, section 7)."""
+
+    at: str = Field(default="07:00", pattern=r"^\d{2}:\d{2}$")  # local time
+    # Rows older than this are deleted at start-up and after each summary.
+    # Samples (one per camera per minute) serve only the summary, so they
+    # go sooner than crossings, stays and alerts.
+    keep_days: float = Field(default=365, gt=0)
+    keep_samples_days: float = Field(default=90, gt=0)
+
+
 class SiteConfig(BaseModel):
     site_name: str
     cameras: list[Camera] = Field(min_length=1)
@@ -200,6 +211,8 @@ class SiteConfig(BaseModel):
     alerting: Alerting = Alerting()
     clips: Clips = Clips()
     telegram: Telegram = Telegram()
+    report: Report = Report()
+    db: str = "data/cambox.db"  # SQLite history; the daily summary is built from it
     offline_after_seconds: int = 60
     # Frames per second taken from each camera for processing. The cameras
     # deliver 25-30, the rest is dropped (brief, section 8).

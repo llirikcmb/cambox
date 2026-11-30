@@ -110,6 +110,22 @@ def main(argv: list[str] | None = None) -> int:
         help="send the alert clips to the configured Telegram group",
     )
 
+    p_sum = sub.add_parser(
+        "summary",
+        help="print (or send) the daily summary for a day from the SQLite history",
+    )
+    p_sum.add_argument("--site", default="configs/site.json", help="path to site.json")
+    p_sum.add_argument(
+        "--date",
+        help="day as YYYY-MM-DD (default: yesterday)",
+    )
+    p_sum.add_argument(
+        "--db", type=Path, help="SQLite file (default: db from site.json)"
+    )
+    p_sum.add_argument(
+        "--send", action="store_true", help="also send it to the Telegram group"
+    )
+
     args = parser.parse_args(argv)
     load_dotenv()  # TELEGRAM_* from ./.env, if present; never overrides the environment
     logging.basicConfig(
@@ -137,6 +153,28 @@ def main(argv: list[str] | None = None) -> int:
                 or "-"
             )
             print(f"  {cam.id:<12} {cam.rtsp_url}  shapes: {shapes}")
+        return 0
+
+    if args.command == "summary":
+        from datetime import date, timedelta
+
+        from cambox.notify import TelegramNotifier
+        from cambox.report import build_report
+        from cambox.store import Store
+
+        day = (
+            date.fromisoformat(args.date)
+            if args.date
+            else date.today() - timedelta(days=1)
+        )
+        text = build_report(Store(args.db or site.db), day, site)
+        print(text)
+        if args.send:
+            notifier = TelegramNotifier.from_env(site.telegram)
+            if notifier is None:
+                return 2
+            notifier.send(text)
+            notifier.close()
         return 0
 
     if args.command == "replay":
