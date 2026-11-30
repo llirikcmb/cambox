@@ -79,8 +79,9 @@ class Telegram(BaseModel):
 
 
 class DetectorConfig(BaseModel):
-    """YOLO detector shared by all cameras."""
+    """Detector shared by all cameras."""
 
+    backend: str = "ultralytics"  # key in cambox.detect.DETECTORS
     model: str = "models/yolo11n.pt"  # downloaded by ultralytics if missing
     imgsz: int = Field(default=640, ge=320)
     # Low on purpose: ByteTrack starts tracks only above new_track_thresh
@@ -93,8 +94,9 @@ class DetectorConfig(BaseModel):
 
 
 class TrackerConfig(BaseModel):
-    """ByteTrack settings (ultralytics implementation), one tracker per camera."""
+    """ByteTrack settings, one tracker per camera."""
 
+    backend: str = "bytetrack"  # key in cambox.detect.TRACKERS
     track_high_thresh: float = 0.25
     track_low_thresh: float = 0.1
     new_track_thresh: float = 0.25

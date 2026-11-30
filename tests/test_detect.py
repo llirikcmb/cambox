@@ -1,7 +1,7 @@
 import numpy as np
 
 from cambox.config import TrackerConfig
-from cambox.detect import Detections, Track, Tracker
+from cambox.detect import Detections, Track, make_tracker
 
 
 def _det(boxes, conf=0.9, cls=0):
@@ -18,7 +18,7 @@ def test_anchor_is_bottom_centre():
 
 
 def test_tracker_keeps_id_for_a_moving_box():
-    tracker = Tracker(TrackerConfig(), {0: "person", 2: "car"})
+    tracker = make_tracker(TrackerConfig(), {0: "person", 2: "car"})
     ids = []
     for step in range(5):
         tracks = tracker.update(_det([[100 + 5 * step, 100, 150 + 5 * step, 200]]))
@@ -29,6 +29,6 @@ def test_tracker_keeps_id_for_a_moving_box():
 
 
 def test_tracker_handles_empty_frames():
-    tracker = Tracker(TrackerConfig(), {0: "person"})
+    tracker = make_tracker(TrackerConfig(), {0: "person"})
     tracker.update(_det([[0, 0, 10, 10]]))
     assert tracker.update(_det([])) == []

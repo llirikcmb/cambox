@@ -1,7 +1,7 @@
 """The processing pipeline and the two ways to drive it.
 
 `Pipeline` holds everything that happens to one camera's frames: detect
-(shared YOLO), track (ByteTrack per camera), zone occupancy and line
+(one shared detector), track (one tracker per camera), zone occupancy and line
 crossings, event logging and the debug picture. It knows nothing about where
 frames come from or what time it is; every call gets the frame and the
 pipeline clock `t`.
@@ -26,7 +26,7 @@ from pathlib import Path
 from cambox.config import Camera, SiteConfig
 from cambox.debug import overlay
 from cambox.debug.sinks import FfmpegSink, FileSink, StreamSink
-from cambox.detect import Detector, Track, Tracker
+from cambox.detect import Detector, Track, Tracker, make_detector, make_tracker
 from cambox.events import EventLog, Summary, fmt_clock
 from cambox.rules import Crossing, LineCounter, ZoneOccupancy
 from cambox.stream.reader import FileReader, RtspReader
@@ -253,14 +253,14 @@ def run(
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
 
-    detector = Detector(site.detector)
+    detector = make_detector(site.detector)
     for size in {c.imgsz or site.detector.imgsz for c in cameras}:
         detector.warmup(size)
     events = EventLog(events_path, wall_clock=True)
     rate = fps or site.processing_fps
     workers = [
         CameraWorker(
-            Pipeline(c, detector, Tracker(site.tracker, detector.names), events),
+            Pipeline(c, detector, make_tracker(site.tracker, detector.names), events),
             rate,
             debug,
             stop,
@@ -291,12 +291,12 @@ def replay(
     """Process one video file as camera `camera_id`; print a summary at the end."""
     camera = site.camera(camera_id)
     reader = FileReader(str(path), fps or site.processing_fps)
-    detector = Detector(site.detector)
+    detector = make_detector(site.detector)
     detector.warmup(camera.imgsz or site.detector.imgsz)
     summary = Summary()
     events = EventLog(events_path)
     pipeline = Pipeline(
-        camera, detector, Tracker(site.tracker, detector.names), events, summary
+        camera, detector, make_tracker(site.tracker, detector.names), events, summary
     )
     sink: FileSink | None = None
     log.info(
