@@ -64,6 +64,33 @@ def test_save_merges_into_existing_file(tmp_path):
     assert config.load(out).cameras[0].zones[0].name == "z"
 
 
+def test_rule_schedule():
+    assert config.in_window(
+        config.parse_hhmm("19:00"), *config.parse_schedule("18:00-07:00")
+    )
+    assert config.in_window(
+        config.parse_hhmm("03:00"), *config.parse_schedule("18:00-07:00")
+    )
+    assert not config.in_window(
+        config.parse_hhmm("07:00"), *config.parse_schedule("18:00-07:00")
+    )
+    assert not config.in_window(
+        config.parse_hhmm("12:00"), *config.parse_schedule("18:00-07:00")
+    )
+    assert config.in_window(
+        config.parse_hhmm("09:00"), *config.parse_schedule("08:00-18:00")
+    )
+    assert not config.in_window(
+        config.parse_hhmm("18:00"), *config.parse_schedule("08:00-18:00")
+    )
+    rule = config.Rule(id="R1", type="enter", zone="z", schedule="18:00-07:00")
+    assert rule.window == (config.parse_hhmm("18:00"), config.parse_hhmm("07:00"))
+    assert config.Rule(id="R1", type="enter", zone="z").window is None
+    for bad in ("18:00", "18:00-25:00", "18-07", "18:00-18:00"):
+        with pytest.raises(ValidationError):
+            config.Rule(id="R1", type="enter", zone="z", schedule=bad)
+
+
 def test_duplicate_shape_names_rejected():
     with pytest.raises(ValidationError, match="unique"):
         config.Camera.model_validate(

@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta
+
 import numpy as np
 
 from cambox.app import Pipeline
@@ -54,7 +56,7 @@ class FakeDetector:
         )
 
 
-def _pipeline(rules, alerting=None):
+def _pipeline(rules, alerting=None, wall=None):
     camera = Camera(
         id="cam",
         rtsp_url="rtsp://x",
@@ -70,6 +72,7 @@ def _pipeline(rules, alerting=None):
         EventLog(None),
         summary,
         alerting or Alerting(),
+        wall=wall,
     )
     return pipe, det, summary
 
@@ -110,6 +113,31 @@ def test_enter_and_dwell_rules():
         det.boxes = [_box(300)]
         pipe.process(frame, i / 10)
     assert [a.rule for a in summary.alerts] == ["R1", "R2", "R1"]
+
+
+def test_rule_schedule_window():
+    # Pipeline time 0 is 17:59:50 local; the rule is on from 18:00 to 18:01.
+    start = datetime(2000, 1, 1, 17, 59, 50)
+    rule = Rule(id="R1", type="enter", zone="z", schedule="18:00-18:01")
+    pipe, det, summary = _pipeline([rule], wall=lambda t: start + timedelta(seconds=t))
+    frame = np.zeros((300, 600, 3), np.uint8)
+    det.boxes = [_box(300)]  # a car stands in the zone the whole time
+    for i in range(1500):
+        pipe.process(frame, i / 10)
+        if i == 50:
+            assert pipe.paused == "outside schedule"
+        if i == 200:
+            assert pipe.paused == ""
+    # One alert, at the moment the window opens; the episode ends quietly at
+    # 18:01 and does not start again outside the window.
+    assert [(a.rule, a.t) for a in summary.alerts] == [("R1", 10.0)]
+    assert pipe.paused == "outside schedule"
+    # Without a clock the schedule is ignored and the rule fires at once.
+    pipe, det, summary = _pipeline([rule])
+    det.boxes = [_box(300)]
+    for i in range(20):
+        pipe.process(frame, i / 10)
+    assert [a.t for a in summary.alerts] == [1.0]
 
 
 def test_crowd_rule_fires_once_and_clears():

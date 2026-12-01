@@ -14,6 +14,12 @@ is the small state machine that implements the brief's rule behaviour:
 An `Alert` is produced at the start of an episode and, for crowd rules,
 also at its end (the all-clear, R8). Delivery (Telegram) is someone else's
 job; here an alert is a plain record.
+
+A rule with a `schedule` is evaluated only inside its daily window of local
+time; outside it the condition counts as false, so an episode that is open
+when the window closes ends quietly, and one that would start waits for the
+window to open (the enter rule then fires at opening time if the object is
+still there).
 """
 
 from __future__ import annotations
@@ -22,8 +28,9 @@ import statistics
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import time
 
-from cambox.config import Alerting, Rule
+from cambox.config import Alerting, Rule, in_window
 from cambox.detect import Track
 from cambox.rules.zones import ZoneOccupancy
 
@@ -114,12 +121,28 @@ class ZoneRule:
         )
         self.suppressed = 0  # episodes that started inside the cooldown
         self._counts: deque[tuple[float, int]] = deque()  # crowd: (t, headcount)
+        self.window = cfg.window
+        self.off_schedule = False
 
     @property
     def active(self) -> bool:
         return self.episode.active
 
-    def update(self, now: float, age: Callable[[int], float]) -> list[Alert]:
+    def update(
+        self, now: float, age: Callable[[int], float], local: time | None = None
+    ) -> list[Alert]:
+        """Evaluate the rule at pipeline time `now`; `local` is the wall clock
+        of that moment, needed only by rules with a schedule (without it they
+        are treated as always on)."""
+        self.off_schedule = (
+            self.window is not None
+            and local is not None
+            and not in_window(local, *self.window)
+        )
+        if self.off_schedule:
+            self.episode.update(False, now)
+            self._counts.clear()
+            return []
         tracks = [
             t
             for t in self.occ.inside

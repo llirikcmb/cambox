@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import time
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -78,6 +79,9 @@ class Rule(BaseModel):
     `release_seconds`; after an alert the rule is silent for
     `cooldown_seconds`; a track younger than `debounce_seconds` is ignored.
     The three defaults come from `SiteConfig.alerting`.
+    `schedule` limits the rule to a daily window of local time,
+    "18:00-07:00" (may cross midnight); outside it the rule is off and an
+    open episode ends without a message. No schedule means around the clock.
     Line crossings (R3, R6) are counts, not rules; see `Line`.
     """
 
@@ -100,6 +104,7 @@ class Rule(BaseModel):
     release_seconds: float | None = Field(default=None, ge=0)
     cooldown_seconds: float | None = Field(default=None, ge=0)
     debounce_seconds: float | None = Field(default=None, ge=0)
+    schedule: str | None = None  # "HH:MM-HH:MM" local time, or always
 
     @model_validator(mode="after")
     def thresholds_present(self):
@@ -107,7 +112,42 @@ class Rule(BaseModel):
             raise ValueError(f"rule {self.id}: dwell needs seconds > 0")
         if self.type == "crowd" and self.limit <= 0:
             raise ValueError(f"rule {self.id}: crowd needs limit > 0")
+        if self.schedule is not None:
+            try:
+                start, end = parse_schedule(self.schedule)
+            except ValueError as e:
+                raise ValueError(f"rule {self.id}: {e}") from None
+            if start == end:
+                raise ValueError(f"rule {self.id}: schedule window is empty")
         return self
+
+    @property
+    def window(self) -> tuple[time, time] | None:
+        return parse_schedule(self.schedule) if self.schedule else None
+
+
+def parse_hhmm(text: str) -> time:
+    """'18:00' -> time(18, 0)."""
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", text.strip())
+    if not m or int(m[1]) > 23 or int(m[2]) > 59:
+        raise ValueError(f"bad time {text!r}, expected HH:MM")
+    return time(int(m[1]), int(m[2]))
+
+
+def parse_schedule(text: str) -> tuple[time, time]:
+    """'18:00-07:00' -> (time(18, 0), time(7, 0))."""
+    parts = text.split("-")
+    if len(parts) != 2:
+        raise ValueError(f"bad schedule {text!r}, expected HH:MM-HH:MM")
+    return parse_hhmm(parts[0]), parse_hhmm(parts[1])
+
+
+def in_window(now: time, start: time, end: time) -> bool:
+    """Is `now` inside [start, end)? A window with end <= start crosses
+    midnight: 18:00-07:00 holds from 18:00 to 06:59."""
+    if start < end:
+        return start <= now < end
+    return now >= start or now < end
 
 
 class Alerting(BaseModel):

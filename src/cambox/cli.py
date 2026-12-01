@@ -99,6 +99,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_rep.add_argument("--debug-dir", type=Path, default=Path("data/debug"))
     p_rep.add_argument(
+        "--clock",
+        metavar="HH:MM",
+        type=config.parse_hhmm,
+        help="local time the file starts at; needed for rules with a schedule",
+    )
+    p_rep.add_argument(
         "--events",
         type=Path,
         metavar="FILE",
@@ -234,6 +240,7 @@ def main(argv: list[str] | None = None) -> int:
             args.debug_dir,
             args.events,
             telegram=args.telegram,
+            clock=args.clock,
         )
 
     debug = app.DebugOptions(
