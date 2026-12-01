@@ -58,6 +58,11 @@ paths:
   # alert-to-Telegram latency measurement (configs/latency.json).
   yard_burst:
     runOnDemand: scripts/publish_stream.sh
+  # The waiting room again, but started from 0:00 when the first reader
+  # connects, so a live run reaches R7 at a known moment (about 4 min in).
+  # Used for demos and recordings; `waiting` itself loops since start-up.
+  waiting_demo:
+    runOnDemand: scripts/publish_stream.sh
 
   # Debug output of `cambox run --debug`: cambox publishes debug/<camera>
   # here, you watch it at http://localhost:8889/debug/<camera>.

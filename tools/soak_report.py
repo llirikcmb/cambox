@@ -11,7 +11,7 @@ memory, threads and file descriptors, CPU and GPU utilisation, unplanned
 restarts (from the .events file next to the CSV and
 from the `runs` table), per-camera processing rate and offline minutes from
 the SQLite samples, alerts and clips written. Draws RSS, GPU memory and
-per-camera fps over time into a PNG for the README.
+per-camera fps over time into a PNG for docs/performance.md.
 """
 
 from __future__ import annotations

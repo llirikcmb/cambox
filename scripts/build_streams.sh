@@ -74,3 +74,7 @@ else
     # shellcheck disable=SC2086
     ffmpeg -hide_banner -loglevel error -nostdin -ss 210 -t 40 -i "$src" $enc -y "$out"
 fi
+
+# The waiting room under a second name, served on demand so that a live run
+# sees the clip from 0:00 and reaches R7 at a known moment (demos).
+ln -sf waiting.mkv data/streams/waiting_demo.mkv

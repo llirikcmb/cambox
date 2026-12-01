@@ -11,7 +11,7 @@ model and once with the engine built for that frame shape. Reported per
 variant: median and p95 of the whole call (pre-processing, inference,
 post-processing, copy of the boxes), the inference part alone as ultralytics
 measures it, detections per frame as a sanity check, and the GPU memory the
-process holds afterwards. Prints a Markdown table for the README.
+process holds afterwards. Prints a Markdown table for docs/performance.md.
 """
 
 from __future__ import annotations
