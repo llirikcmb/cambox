@@ -150,7 +150,7 @@ Every alert is one Telegram message to the configured group:
   by more than the configured threshold, or the frame is covered or out of
   focus: send "Camera `yard`: view has changed" with the reference and the
   current frame side by side, and pause the rules on that camera until the
-  view matches the reference again or an operator re-arms it.
+  view matches the reference again.
   The comparison must not react to weather, season, time of day or objects
   that come and go (parked cars, snow, leaves); it must look at fixed
   structure such as building corners, gates and fences. Where a scene has
