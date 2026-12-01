@@ -3,10 +3,12 @@
 
     uv run tools/soak_report.py data/soak/20261201-220000.csv [--db data/cambox.db] [--png docs/soak.png]
 
-Prints: duration, RSS at start and end and its slope per hour (a linear fit
-over the whole run, the number the brief's "no growth in memory" is judged
-by), the same for GPU memory, threads and file descriptors, CPU and GPU
-utilisation, unplanned restarts (from the .events file next to the CSV and
+Prints: duration, the process's anonymous memory plus swap at start and end
+and its slope per hour after the first hour (a linear fit, the number the
+brief's "no growth in memory" is judged by; RSS is printed too but only for
+reference, the kernel shrinks it under memory pressure), the same for GPU
+memory, threads and file descriptors, CPU and GPU utilisation, unplanned
+restarts (from the .events file next to the CSV and
 from the `runs` table), per-camera processing rate and offline minutes from
 the SQLite samples, alerts and clips written. Draws RSS, GPU memory and
 per-camera fps over time into a PNG for the README.
@@ -59,6 +61,12 @@ def main() -> int:
     def series(key):
         return [float(r[key]) for r in rows]
 
+    has_anon = "anon_mib" in rows[0]
+    if has_anon:
+        held = [float(r["anon_mib"]) + float(r["swap_mib"]) for r in rows]
+    else:
+        out.append("no anon_mib/swap_mib columns (older harness), judging by RSS")
+
     # The first hour is warm-up (CUDA context, caches, clip buffers filling);
     # growth is judged on what comes after it when the run is long enough.
     steady = (
@@ -68,12 +76,18 @@ def main() -> int:
     )
     note = " after the first hour" if t[-1] >= 7200 else ""
     for key, label, unit in (
-        ("rss_mib", "process RSS", "MiB"),
+        ("held", "anonymous memory + swap", "MiB"),
+        ("rss_mib", "process RSS (reference)", "MiB"),
         ("gpu_mib", "GPU memory", "MiB"),
         ("threads", "threads", ""),
         ("fds", "open fds", ""),
     ):
-        ys = series(key)
+        if key == "held":
+            if not has_anon:
+                continue
+            ys = held
+        else:
+            ys = series(key)
         slope = slope_per_hour([t[i] for i in steady], [ys[i] for i in steady])
         out.append(
             f"{label}: start {ys[0]:.0f}, end {ys[-1]:.0f}, max {max(ys):.0f} {unit}, "
@@ -126,6 +140,8 @@ def main() -> int:
 
     fig, axes = plt.subplots(3, 1, figsize=(10, 8), sharex=True)
     hours_axis = [x / 3600 for x in t]
+    if has_anon:
+        axes[0].plot(hours_axis, held, label="anonymous memory + swap, MiB")
     axes[0].plot(hours_axis, series("rss_mib"), label="process RSS, MiB")
     axes[0].plot(hours_axis, series("gpu_mib"), label="GPU memory, MiB")
     axes[0].set_ylabel("MiB")

@@ -127,13 +127,24 @@ buffers (2 s of 720p frames per camera).
 The brief asks for 12 hours on four streams with no growth in memory and no
 restarts. `make soak` (or `uv run tools/soak.py --hours 12`) runs the box as
 a child process against the stand and samples it once a minute into
-`data/soak/<start>.csv`: RSS, CPU of the last minute, threads, open file
-descriptors, GPU memory of the process, GPU utilisation and the disk used by
-clips. A crash is logged and the box is started again so the run keeps
-collecting; the report counts those restarts. `make soak-report` prints the
-summary (memory slope per hour after the first hour of warm-up, per-camera
-fps and offline minutes from the SQLite history, alerts, restarts) and
-draws a chart. The 12-hour result will be added here once the run is done.
+`data/soak/<start>.csv`: RSS, anonymous memory and the part of it swapped
+out, CPU of the last minute, threads, open file descriptors, GPU memory of
+the process, GPU utilisation and the disk used by clips. A crash is logged
+and the box is started again so the run keeps collecting; the report counts
+those restarts. `make soak-report` prints the summary and draws a chart.
+
+Growth is judged on anonymous memory plus swap, after the first hour of
+warm-up, not on RSS. RSS is what happens to be resident: on a shared
+machine the kernel evicts the clean pages of libraries that were only
+needed at start-up (TensorRT deserialisation, torch import, about 670 MiB
+here) and swaps out heap pages the process has not touched for hours, so
+RSS can fall by a gigabyte overnight without the process freeing anything,
+and a slow leak could hide under that fall. Anonymous memory plus swap only
+changes when the process itself holds more or less. The first 12-hour run
+showed exactly that: RSS went from 2461 to 1428 MiB while GPU memory
+(210 MiB), threads (138), open descriptors (49) and the 10 fps of all four
+cameras did not move, with 73 alerts and 0 restarts. The result of the run
+with the memory metric is added here once it is done.
 
 ## Known limitations
 

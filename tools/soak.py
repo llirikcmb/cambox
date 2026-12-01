@@ -6,9 +6,14 @@ memory, no restarts).
     uv run tools/soak.py --hours 0.05 -- --camera yard   # 3 min dry run, args after -- go to cambox
 
 Runs `cambox run` as a child process and, once a minute, appends a row to
-data/soak/<start>.csv: wall time, uptime, RSS, CPU of the last minute,
+data/soak/<start>.csv: wall time, uptime, RSS, anonymous memory (resident)
+and the part of it the kernel has swapped out, CPU of the last minute,
 threads, open file descriptors, GPU memory of the process, GPU utilisation,
-disk used by clips. If the child exits before the deadline the exit is
+disk used by clips. RSS alone is not a leak metric: the kernel drops a
+process's clean library pages and swaps its idle heap when something else
+needs the RAM, so RSS can fall by a gigabyte overnight while the heap stays
+the same. Anonymous memory plus swap is what the process really holds and
+only grows if the process keeps more. If the child exits before the deadline the exit is
 logged to the same directory and the child is started again, so the test
 keeps collecting data and the report shows the restart. Before starting it
 checks that the stand is up: MediaMTX answers on the RTSP port, the
@@ -40,16 +45,23 @@ CLK_TCK = os.sysconf("SC_CLK_TCK")
 PAGE = os.sysconf("SC_PAGE_SIZE")
 
 
-def proc_stats(pid: int) -> tuple[float, int, int, int]:
-    """(cpu seconds so far, rss MiB, threads, open fds) of a process."""
+def proc_stats(pid: int) -> tuple[float, int, int, int, int, int]:
+    """(cpu seconds so far, rss MiB, anonymous MiB, swapped MiB, threads,
+    open fds) of a process."""
     with open(f"/proc/{pid}/stat") as fh:
         fields = fh.read().rsplit(")", 1)[1].split()
     cpu = (int(fields[11]) + int(fields[12])) / CLK_TCK  # utime + stime
     threads = int(fields[17])
     with open(f"/proc/{pid}/statm") as fh:
         rss = int(fh.read().split()[1]) * PAGE // 2**20
+    mem = {}
+    with open(f"/proc/{pid}/status") as fh:
+        for line in fh:
+            key, _, rest = line.partition(":")
+            if key in ("RssAnon", "VmSwap"):
+                mem[key] = int(rest.split()[0]) // 1024  # kB -> MiB
     fds = len(os.listdir(f"/proc/{pid}/fd"))
-    return cpu, rss, threads, fds
+    return cpu, rss, mem.get("RssAnon", 0), mem.get("VmSwap", 0), threads, fds
 
 
 def gpu_stats(pid: int) -> tuple[int, int]:
@@ -165,6 +177,8 @@ def main() -> int:
                 "time",
                 "uptime_s",
                 "rss_mib",
+                "anon_mib",
+                "swap_mib",
                 "cpu_pct",
                 "threads",
                 "fds",
@@ -188,7 +202,7 @@ def main() -> int:
                     continue
                 next_sample += args.every
                 try:
-                    cpu, rss, threads, fds = proc_stats(child.pid)
+                    cpu, rss, anon, swap, threads, fds = proc_stats(child.pid)
                 except (FileNotFoundError, ProcessLookupError):
                     break
                 now = time.monotonic()
@@ -200,6 +214,8 @@ def main() -> int:
                         datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
                         int(now - started),
                         rss,
+                        anon,
+                        swap,
                         f"{cpu_pct:.0f}",
                         threads,
                         fds,
