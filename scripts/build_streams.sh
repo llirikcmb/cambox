@@ -37,26 +37,40 @@ done
 # deterministic, so the file is the same on every machine.
 src=data/streams/yard.mkv
 out=data/streams/yard_wait.mkv
+enc="-an -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p"
 if [ -s "$out" ] && [ "$out" -nt "$src" ] && [ "$out" -nt "$0" ]; then
     echo "skip  $out (up to date)"
-    exit 0
+else
+    echo "build $out"
+    tmp=data/streams/.yard_wait
+    mkdir -p "$tmp"
+    # shellcheck disable=SC2086
+    ffmpeg -hide_banner -loglevel error -nostdin -t 271.5 -i "$src" $enc -y "$tmp/a.mkv"
+    # shellcheck disable=SC2086
+    ffmpeg -hide_banner -loglevel error -nostdin -ss 265.5 -t 6 -i "$src" $enc -y "$tmp/b.mkv"
+    # shellcheck disable=SC2086
+    ffmpeg -hide_banner -loglevel error -nostdin -ss 271.5 -i "$src" $enc -y "$tmp/c.mkv"
+    {
+        echo "file 'a.mkv'"
+        i=0
+        while [ $i -lt 30 ]; do echo "file 'b.mkv'"; i=$((i + 1)); done
+        echo "file 'c.mkv'"
+    } > "$tmp/list.txt"
+    ffmpeg -hide_banner -loglevel error -nostdin \
+        -fflags +genpts -f concat -safe 0 -i "$tmp/list.txt" -c copy -y "$out"
+    rm -r "$tmp"
 fi
-echo "build $out"
-tmp=data/streams/.yard_wait
-mkdir -p "$tmp"
-enc="-an -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p"
-# shellcheck disable=SC2086
-ffmpeg -hide_banner -loglevel error -nostdin -t 271.5 -i "$src" $enc -y "$tmp/a.mkv"
-# shellcheck disable=SC2086
-ffmpeg -hide_banner -loglevel error -nostdin -ss 265.5 -t 6 -i "$src" $enc -y "$tmp/b.mkv"
-# shellcheck disable=SC2086
-ffmpeg -hide_banner -loglevel error -nostdin -ss 271.5 -i "$src" $enc -y "$tmp/c.mkv"
-{
-    echo "file 'a.mkv'"
-    i=0
-    while [ $i -lt 30 ]; do echo "file 'b.mkv'"; i=$((i + 1)); done
-    echo "file 'c.mkv'"
-} > "$tmp/list.txt"
-ffmpeg -hide_banner -loglevel error -nostdin \
-    -fflags +genpts -f concat -safe 0 -i "$tmp/list.txt" -c copy -y "$out"
-rm -r "$tmp"
+
+# Camera "yard", the van's arrival on a 40 s loop (210-250 s of the yard
+# footage: 11 s of empty apron, then the van turns in and stops). Looped by
+# the emulator it produces a fresh R1 every 40 s, which `tools/latency.py`
+# uses to measure the time from an alert to its Telegram message. Not for
+# acceptance: the seam is visible, that does not matter here.
+out=data/streams/yard_burst.mkv
+if [ -s "$out" ] && [ "$out" -nt "$src" ] && [ "$out" -nt "$0" ]; then
+    echo "skip  $out (up to date)"
+else
+    echo "build $out"
+    # shellcheck disable=SC2086
+    ffmpeg -hide_banner -loglevel error -nostdin -ss 210 -t 40 -i "$src" $enc -y "$out"
+fi

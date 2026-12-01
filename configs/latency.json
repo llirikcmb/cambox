@@ -1,0 +1,73 @@
+{
+  "site_name": "Latency measurement: the yard arrival on a 40 s loop",
+  "processing_fps": 10,
+  "detector": {
+    "tensorrt": true
+  },
+  "alerting": {
+    "release_seconds": 5,
+    "cooldown_seconds": 0,
+    "debounce_seconds": 1.0
+  },
+  "db": "data/latency.db",
+  "clips": {
+    "dir": "data/clips_latency"
+  },
+  "cameras": [
+    {
+      "id": "yard",
+      "rtsp_url": "rtsp://localhost:8554/yard_burst",
+      "reference_frame": "configs/reference/yard.jpg",
+      "zones": [
+        {
+          "name": "apron",
+          "polygon": [
+            [
+              11,
+              1066
+            ],
+            [
+              10,
+              868
+            ],
+            [
+              304,
+              756
+            ],
+            [
+              650,
+              787
+            ],
+            [
+              832,
+              678
+            ],
+            [
+              1427,
+              751
+            ],
+            [
+              1391,
+              1075
+            ]
+          ],
+          "watch": [
+            "person",
+            "vehicle"
+          ],
+          "grace_seconds": 1.5,
+          "handover_seconds": 5.0,
+          "handover_px": 100
+        }
+      ],
+      "rules": [
+        {
+          "id": "R1",
+          "type": "enter",
+          "zone": "apron",
+          "text": "Yard: {kind} at the garage doors (latency test)"
+        }
+      ]
+    }
+  ]
+}

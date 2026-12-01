@@ -54,6 +54,10 @@ paths:
     runOnDemand: scripts/publish_stream.sh
   parking_group:
     runOnDemand: scripts/publish_stream.sh
+  # 40 s loop of the van arriving in the yard: one R1 per loop, for the
+  # alert-to-Telegram latency measurement (configs/latency.json).
+  yard_burst:
+    runOnDemand: scripts/publish_stream.sh
 
   # Debug output of `cambox run --debug`: cambox publishes debug/<camera>
   # here, you watch it at http://localhost:8889/debug/<camera>.

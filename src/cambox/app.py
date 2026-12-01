@@ -23,6 +23,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from datetime import time as dt_time
 from pathlib import Path
 
 import cv2
@@ -68,11 +69,15 @@ class Pipeline:
         clips: ClipRecorder | None = None,
         view: ViewCheck | None = None,
         on_health: Callable[[HealthEvent, np.ndarray | None], None] | None = None,
+        wall: Callable[[float], datetime] | None = None,
     ) -> None:
+        """`wall` maps pipeline time to the local clock; rules with a
+        `schedule` need it and are always on without it."""
         alerting = alerting or Alerting()
         self.camera = camera
         self.clips = clips
         self.view = view
+        self.wall = wall
         self.on_health = on_health
         self.detector = detector
         self.tracker = tracker
@@ -159,8 +164,9 @@ class Pipeline:
                     self.summary.crossings.append(ev)
                 self.recent.append((t, ev))
         self.recent = [(ts, ev) for ts, ev in self.recent if t - ts < 60]
+        local = self.wall(t).time() if self.wall is not None else None
         for rule in self.rules:
-            for alert in rule.update(t, self.age):
+            for alert in rule.update(t, self.age, local):
                 log.info("%s: ALERT %s: %s", cam, alert.rule, alert.text)
                 self.events.alert(cam, alert)
                 if self.summary is not None:
@@ -172,7 +178,11 @@ class Pipeline:
 
     @property
     def paused(self) -> str:
-        return "view changed" if self.view is not None and self.view.changed else ""
+        if self.view is not None and self.view.changed:
+            return "view changed"
+        if self.rules and all(r.off_schedule for r in self.rules):
+            return "outside schedule"
+        return ""
 
     def health(self, event: HealthEvent, frame: np.ndarray | None = None) -> None:
         """Record a health event (from the view check or the camera worker)."""
@@ -218,15 +228,22 @@ def clip_recorder(
     fps: float,
     wall: Callable[[float], datetime],
     notifier: TelegramNotifier | None,
+    live: bool = False,
 ) -> ClipRecorder:
     """A recorder whose finished clips go to Telegram with the brief's caption:
-    rule text, camera, local time."""
+    rule text, camera, local time. In a live run (`live`) pipeline time is
+    `time.monotonic()`, so the alert time goes along and the notifier logs
+    how long the delivery took."""
 
     def on_clip(alert: Alert, path: Path) -> None:
         if notifier is None:
             return
         when = wall(alert.t).strftime("%H:%M:%S")
-        notifier.send(f"{alert.text}\n{camera.id}, {when}", path)
+        notifier.send(
+            f"{alert.text}\n{camera.id}, {when}",
+            path,
+            alert_at=alert.t if live else None,
+        )
 
     return ClipRecorder(
         camera, site.clips, fps, lambda t: wall(t).strftime("%Y%m%d-%H%M%S"), on_clip
@@ -449,9 +466,10 @@ def run(
                 make_tracker(site.tracker, detector.names),
                 events,
                 alerting=site.alerting,
-                clips=clip_recorder(site, c, rate, _live_wall, notifier),
+                clips=clip_recorder(site, c, rate, _live_wall, notifier, live=True),
                 view=view_check(site, c),
                 on_health=health_sender(site, c, notifier),
+                wall=_live_wall,
             ),
             rate,
             debug,
@@ -497,12 +515,14 @@ def replay(
     debug_dir: Path = Path("data/debug"),
     events_path: Path | None = None,
     telegram: bool = False,
+    clock: dt_time | None = None,
 ) -> int:
     """Process one video file as camera `camera_id`; print a summary at the end.
 
     Clips are written as in a live run; with `telegram` they are also sent,
     which is the easiest way to try the bot. Clip time stamps count from the
-    start of the file."""
+    start of the file. `clock` is the local time the file starts at; it makes
+    rule schedules apply, without it they are ignored."""
     camera = site.camera(camera_id)
     reader = FileReader(str(path), fps or site.processing_fps)
     detector = make_detector(site.detector)
@@ -511,8 +531,17 @@ def replay(
     events = EventLog(events_path)
     notifier = TelegramNotifier.from_env(site.telegram) if telegram else None
 
+    base = datetime.combine(datetime(2000, 1, 1), clock or dt_time(0, 0))
+
     def wall(t: float) -> datetime:
-        return datetime(2000, 1, 1) + timedelta(seconds=t)
+        return base + timedelta(seconds=t)
+
+    scheduled = [r.id for r in camera.rules if r.schedule]
+    if scheduled and clock is None:
+        log.warning(
+            "rules %s have a schedule; without --clock they run as always on",
+            ", ".join(scheduled),
+        )
 
     clips = ClipRecorder(
         camera,
@@ -531,6 +560,7 @@ def replay(
         clips=clips,
         view=view_check(site, camera),
         on_health=health_sender(site, camera, notifier),
+        wall=wall if clock is not None else None,
     )
     sink: FileSink | None = None
     log.info(

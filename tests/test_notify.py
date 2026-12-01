@@ -41,6 +41,17 @@ def test_retries_in_order_after_failures():
     assert n.failures == 2
 
 
+def test_delivery_time_is_measured_from_the_alert():
+    api = FakeApi()
+    n = TelegramNotifier(api)
+    n.send("plain")  # no alert time: nothing measured
+    n.send("alert\ncam", Path("a.mp4"), alert_at=time.monotonic() - 3.0)
+    _wait(lambda: n.sent == 2)
+    n.close()
+    assert len(n.latencies) == 1
+    assert 3.0 <= n.latencies[0] < 4.0
+
+
 def test_burst_collapses_into_summary_and_last_clips():
     api = FakeApi(fail_first=1)  # one failure so that the queue builds up
     n = TelegramNotifier(api, burst_limit=5, burst_clips=2, backoff=(0.3,))

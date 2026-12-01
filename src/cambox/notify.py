@@ -10,6 +10,13 @@ are collapsed into one summary message plus the `burst_clips` most recent
 clips (brief, section 5).
 
 The HTTP part is isolated in `BotApi`; tests substitute it with a fake.
+
+A message that carries `alert_at` (the monotonic time of its alert) gets its
+delivery time logged when it is sent: total seconds from the alert to the
+Bot API's reply, split into clip (post-roll and encoding, until the message
+was queued), queue (waiting behind other messages) and upload. That is the
+brief's "under 10 s from the rule firing to the Telegram message" measured
+on every alert; `tools/latency.py` collects the numbers.
 """
 
 from __future__ import annotations
@@ -34,6 +41,8 @@ class Message:
     text: str
     video: Path | None = None
     photo: Path | None = None
+    alert_at: float | None = None  # time.monotonic() of the alert, if any
+    queued_at: float = 0.0
 
 
 class BotApi:
@@ -101,6 +110,7 @@ class TelegramNotifier:
         self._stop = threading.Event()
         self.sent = 0
         self.failures = 0
+        self.latencies: list[float] = []  # alert -> delivered, s (last 1000)
         self._thread = threading.Thread(target=self._run, name="telegram", daemon=True)
         self._thread.start()
 
@@ -118,10 +128,14 @@ class TelegramNotifier:
         return cls(BotApi(token, chat), cfg.burst_limit, cfg.burst_clips)
 
     def send(
-        self, text: str, video: Path | None = None, photo: Path | None = None
+        self,
+        text: str,
+        video: Path | None = None,
+        photo: Path | None = None,
+        alert_at: float | None = None,
     ) -> None:
         with self._lock:
-            self._queue.append(Message(text, video, photo))
+            self._queue.append(Message(text, video, photo, alert_at, time.monotonic()))
         self._wake.set()
 
     @property
@@ -150,6 +164,7 @@ class TelegramNotifier:
                 self._wake.wait(timeout=1.0)
                 self._wake.clear()
                 continue
+            t0 = time.monotonic()
             try:
                 if item.video is not None:
                     self.api.send_video(item.video, item.text)
@@ -171,7 +186,21 @@ class TelegramNotifier:
                 continue
             attempt = 0
             self.sent += 1
-            log.info("Telegram: sent %s", item.video.name if item.video else "message")
+            what = item.video.name if item.video else "message"
+            if item.alert_at is None:
+                log.info("Telegram: sent %s", what)
+            else:
+                now = time.monotonic()
+                self.latencies = self.latencies[-999:] + [now - item.alert_at]
+                log.info(
+                    "Telegram: sent %s, %.1f s after the alert "
+                    "(clip %.1f s, queue %.1f s, upload %.1f s)",
+                    what,
+                    now - item.alert_at,
+                    item.queued_at - item.alert_at,
+                    t0 - item.queued_at,
+                    now - t0,
+                )
             with self._lock:
                 self._queue.popleft()
 
