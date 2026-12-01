@@ -11,7 +11,10 @@ $(MEDIAMTX): scripts/get_mediamtx.sh
 
 mediamtx: $(MEDIAMTX) ## download the pinned MediaMTX release into .tools/
 
-streams-build: ## remux the MEVA clips into loopable data/streams/*.mkv
+samples: ## download the seven MEVA clips the stand uses (about 1 GB) into data/samples/
+	scripts/get_samples.sh
+
+streams-build: samples ## remux the MEVA clips into loopable data/streams/*.mkv
 	scripts/build_streams.sh
 
 streams: $(MEDIAMTX) streams-build ## run the RTSP camera emulator on :8554 (Ctrl+C stops it)
@@ -34,6 +37,10 @@ HOURS ?= 12
 soak: ## run the box for $(HOURS) h, sampling memory, CPU and GPU every minute into data/soak/
 	uv run tools/soak.py --hours $(HOURS) -- --no-telegram
 
+MINUTES ?= 15
+latency: ## send looped yard arrivals to Telegram for $(MINUTES) min, print alert-to-message times
+	uv run tools/latency.py --minutes $(MINUTES)
+
 SOAK_CSV ?= $(lastword $(sort $(wildcard data/soak/*.csv)))
 soak-report: ## summary and chart of the latest soak run (or SOAK_CSV=path)
 	uv run tools/soak_report.py $(SOAK_CSV)
@@ -41,4 +48,4 @@ soak-report: ## summary and chart of the latest soak run (or SOAK_CSV=path)
 test: ## run the test suite
 	uv run pytest -q
 
-.PHONY: help mediamtx streams-build streams debug replay export bench soak soak-report test
+.PHONY: help mediamtx samples streams-build streams debug replay export bench soak latency soak-report test
