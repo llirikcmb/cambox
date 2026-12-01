@@ -27,6 +27,9 @@ it, about 4 s after the rule fired.*
 - **Small GPU is enough.** YOLO11n + ByteTrack, TensorRT FP16 engines built
   on the box: four cameras at 10 fps take 11 % of an RTX 3050 Laptop.
   [docs/performance.md](docs/performance.md)
+- **Deploys as one container.** `docker compose up -d` on a box with an
+  NVIDIA GPU; Docker brings it back after a crash or a power cut, state
+  lives in mounted directories. [docs/deploy.md](docs/deploy.md)
 
 
 ## See it
@@ -90,6 +93,7 @@ Details, commands and the caveats behind each number:
 - [docs/health.md](docs/health.md): offline, view changed, restart, and what the officer does with each.
 - [docs/operations.md](docs/operations.md): `site.json`, the zone editor, history and summary, commands, the stand, swapping the detector.
 - [docs/performance.md](docs/performance.md): benchmarks, latency, the soak test, known limitations.
+- [docs/deploy.md](docs/deploy.md): production in Docker, one container with a restart policy, GPU, volumes, updates.
 
 
 ## Licensing

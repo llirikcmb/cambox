@@ -48,4 +48,7 @@ soak-report: ## summary and chart of the latest soak run (or SOAK_CSV=path)
 test: ## run the test suite
 	uv run pytest -q
 
-.PHONY: help mediamtx samples streams-build streams debug replay export bench soak latency soak-report test
+image: ## build the production Docker image (docs/deploy.md)
+	docker compose build
+
+.PHONY: help mediamtx samples streams-build streams debug replay export bench soak latency soak-report test image

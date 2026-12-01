@@ -1,0 +1,18 @@
+# Only what the image needs: pyproject, lock, src, configs, docker/.
+.git
+.venv
+.tools
+data
+models
+docs
+tests
+tools
+scripts
+.env
+.env.*
+*.md
+!README.md
+Makefile
+__pycache__
+.pytest_cache
+.ruff_cache

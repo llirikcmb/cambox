@@ -1,0 +1,22 @@
+# The development stand in Docker: the RTSP camera emulator next to the box.
+# Build the stand videos on the host first (`make streams-build`), then
+#
+#   docker compose -f compose.yaml -f compose.stand.yaml up -d --build
+#
+# MediaMTX serves the emulated cameras on rtsp://localhost:8554 and the
+# debug video of `cambox run --debug` at http://localhost:8889/debug/<camera>.
+
+services:
+  mediamtx:
+    image: bluenviron/mediamtx:1.21.4-ffmpeg
+    restart: unless-stopped
+    network_mode: host
+    working_dir: /work
+    volumes:
+      - .:/work:ro
+    command: ["configs/mediamtx.yml"]
+
+  cambox:
+    depends_on:
+      - mediamtx
+    command: ["run", "--debug"]

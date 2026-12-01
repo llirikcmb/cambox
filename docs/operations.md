@@ -81,6 +81,7 @@ stand:
 | `make export` | build the TensorRT engines for the input sizes in `site.json` |
 | `make bench`, `make latency`, `make soak`, `make soak-report` | the measurements in [performance.md](performance.md) |
 | `make test` | the test suite |
+| `make image` | build the production Docker image (see [deploy.md](deploy.md)) |
 
 ## The stand
 
