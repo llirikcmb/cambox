@@ -65,6 +65,8 @@ def main() -> int:
 
     from ultralytics import YOLO
 
+    import cambox.detect.yolo  # noqa: F401  (switches ultralytics telemetry off)
+
     site = config.load(args.site)
     det = site.detector
     sizes = args.imgsz or sorted({c.imgsz or det.imgsz for c in site.cameras})

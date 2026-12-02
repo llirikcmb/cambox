@@ -23,7 +23,9 @@ at any time without losing anything.
   Docker. Either way, check with
   `docker run --rm --gpus all python:3.12-slim nvidia-smi`.
 - Network access to the cameras (RTSP, usually port 554) and to
-  `api.telegram.org`. Nothing listens inbound.
+  `api.telegram.org`. Nothing listens inbound and nothing else goes out:
+  the usage telemetry that ultralytics has on by default is disabled in
+  the code.
 - Disk for the image (about 12 GB, almost all of it the CUDA, cuDNN and
   TensorRT libraries that come with the Python wheels) and what you allow
   for clips (`clips.max_gb`, 5 by default).

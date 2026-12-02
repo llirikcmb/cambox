@@ -30,9 +30,16 @@ import numpy as np
 import torch
 from ultralytics import YOLO
 from ultralytics.trackers import BYTETracker
+from ultralytics.utils import events as _ul_events
 
 from cambox.config import DetectorConfig, TrackerConfig
 from cambox.detect.base import Detections, Track
+
+# ultralytics ships with usage telemetry on (settings `sync`): every predict
+# and export queues an event and the queue is posted to Google Analytics
+# every 30 s. A box on a CCTV network talks to the cameras and to Telegram
+# and nowhere else, so it is switched off here, before any model is loaded.
+_ul_events.events.enabled = False
 
 log = logging.getLogger(__name__)
 

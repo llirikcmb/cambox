@@ -36,6 +36,7 @@ from cambox.debug.sinks import FfmpegSink, FileSink, StreamSink
 from cambox.detect import Detector, Track, Tracker, make_detector, make_tracker
 from cambox.events import EventLog, Summary, fmt_clock
 from cambox.health import HealthEvent, OfflineWatch, ViewCheck, side_by_side
+from cambox.memprof import MemLog
 from cambox.notify import TelegramNotifier
 from cambox.report import ReportScheduler
 from cambox.rules import Alert, Crossing, LineCounter, ZoneOccupancy, ZoneRule
@@ -429,6 +430,8 @@ def run(
     fps: float | None = None,
     events_path: Path | None = None,
     telegram: bool = True,
+    mem_log: Path | None = None,
+    mem_every: float = 3600.0,
 ) -> int:
     cameras = site.cameras
     if camera_ids:
@@ -493,9 +496,15 @@ def run(
     for w in workers:
         w.start()
     report.start()
+    memlog = None
+    if mem_log is not None:
+        memlog = MemLog(mem_log, mem_every, extra=lambda: app_stats(workers, notifier))
+        memlog.start()
     while not stop.is_set():
         stop.wait(1.0)
     log.info("stopping")
+    if memlog is not None:
+        memlog.stop()
     report.stop()
     for w in workers:
         w.join(timeout=15)
@@ -504,6 +513,28 @@ def run(
         notifier.close()
     store.close()
     return 0
+
+
+def app_stats(workers: list[CameraWorker], notifier: TelegramNotifier | None) -> dict:
+    """Sizes of the state the box keeps between frames, for the memory log:
+    live tracks and the tracker's own lists per camera, the clip buffer,
+    the Telegram queue. A leak in our code would show up here first."""
+    out: dict = {}
+    for w in workers:
+        p = w.pipeline
+        d: dict = {"tracks": len(p.tracks), "seen": len(p._seen)}
+        inner = getattr(p.tracker, "_tracker", None)
+        if inner is not None:
+            d["tracker"] = {
+                k: len(getattr(inner, k, ()))
+                for k in ("tracked_stracks", "lost_stracks", "removed_stracks")
+            }
+        if p.clips is not None:
+            d["clip_buffer"] = len(p.clips._buffer)
+        out[p.camera.id] = d
+    if notifier is not None:
+        out["telegram_pending"] = notifier.pending()
+    return out
 
 
 def replay(

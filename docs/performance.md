@@ -87,6 +87,20 @@ disk used by clips. A crash is logged and the box is started again so the
 run keeps collecting; the report counts those restarts. `make soak-report`
 prints the summary and draws the chart.
 
+The CSV shows whether memory grows; to see what grows, the harness starts
+the box with `cambox run --mem-log`, which every 30 min (and on
+`kill -USR1 <pid>`) writes to `data/soak/<start>.mem.jsonl` three views of
+the same process: the kernel's (anonymous memory split into the main heap
+and the unnamed mappings), glibc malloc's (bytes in use against bytes free
+inside its arenas, via `mallinfo2`) and Python's (`tracemalloc` total and
+the top source lines), plus the sizes of the box's own state (live and
+removed tracks, clip buffer, Telegram queue).
+`uv run tools/mem_report.py data/soak/<start>.mem.jsonl` prints the change
+between the first record after warm-up and the last, split into Python
+objects, native memory in use, free memory kept by the allocator and
+memory outside malloc. Allocator variables in the environment, for example
+`MALLOC_ARENA_MAX=2 make soak`, reach the box and are noted in the records.
+
 ![Soak chart: RSS and GPU memory, CPU and GPU utilisation, per-camera fps over 12 hours](img/soak.png)
 
 First 12-hour run, 2026-11-30 21:10 to 09:10:

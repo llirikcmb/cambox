@@ -44,3 +44,11 @@ def test_input_shape_and_engine_name():
     assert str(engine_path("models/yolo11n.pt", (384, 640))) == (
         "models/yolo11n_384x640_fp16.engine"
     )
+
+
+def test_ultralytics_telemetry_is_off():
+    from ultralytics.utils.events import events
+
+    import cambox.detect.yolo  # noqa: F401
+
+    assert events.enabled is False

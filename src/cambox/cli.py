@@ -67,6 +67,21 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="write clips but do not send them even if the bot is configured",
     )
+    p_run.add_argument(
+        "--mem-log",
+        type=Path,
+        metavar="FILE",
+        help="append a memory breakdown (kernel, glibc malloc, Python tracemalloc) "
+        "to this JSON-lines file every --mem-every seconds and on SIGUSR1; "
+        "for the soak test, costs a few percent of CPU",
+    )
+    p_run.add_argument(
+        "--mem-every",
+        type=float,
+        default=3600.0,
+        metavar="SEC",
+        help="interval of --mem-log records (default: %(default)s)",
+    )
 
     p_rep = sub.add_parser(
         "replay",
@@ -256,6 +271,8 @@ def main(argv: list[str] | None = None) -> int:
         fps=args.fps,
         events_path=args.events,
         telegram=not args.no_telegram,
+        mem_log=args.mem_log,
+        mem_every=args.mem_every,
     )
 
 
