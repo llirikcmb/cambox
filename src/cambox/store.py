@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS alerts (
     seconds REAL, count INTEGER, clear INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS samples (
     ts TEXT NOT NULL, camera TEXT NOT NULL, fps REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS headcounts (
+    ts TEXT NOT NULL, camera TEXT NOT NULL, zone TEXT NOT NULL,
+    peak INTEGER NOT NULL, mean REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS summaries (
     day TEXT PRIMARY KEY, sent_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS health (
@@ -44,6 +47,7 @@ CREATE INDEX IF NOT EXISTS crossings_ts ON crossings (ts);
 CREATE INDEX IF NOT EXISTS stays_ts ON stays (ts);
 CREATE INDEX IF NOT EXISTS alerts_ts ON alerts (ts);
 CREATE INDEX IF NOT EXISTS samples_ts ON samples (ts);
+CREATE INDEX IF NOT EXISTS headcounts_ts ON headcounts (ts);
 CREATE INDEX IF NOT EXISTS health_ts ON health (ts);
 """
 
@@ -109,6 +113,46 @@ class Store:
 
     def sample(self, camera: str, fps: float, when: datetime | None = None) -> None:
         self._run("INSERT INTO samples VALUES (?,?,?)", (_iso(when), camera, fps))
+
+    def headcount(
+        self,
+        camera: str,
+        zone: str,
+        peak: int,
+        mean: float,
+        when: datetime | None = None,
+    ) -> None:
+        """One row per minute and zone: peak and mean of the smoothed headcount."""
+        self._run(
+            "INSERT INTO headcounts VALUES (?,?,?,?,?)",
+            (_iso(when), camera, zone, peak, mean),
+        )
+
+    def zone_minutes(
+        self, day: date, camera: str, zone: str, limit: int
+    ) -> tuple[int, int]:
+        """(minutes in which the headcount went above `limit`, the day's peak)."""
+        a, b = _day_range(day)
+        rows = self._rows(
+            "SELECT COALESCE(SUM(peak > ?), 0), COALESCE(MAX(peak), 0) FROM headcounts "
+            "WHERE ts>=? AND ts<? AND camera=? AND zone=?",
+            (limit, a, b, camera, zone),
+        )
+        return int(rows[0][0]), int(rows[0][1])
+
+    def stay_seconds(
+        self, day: date, camera: str, zone: str, min_seconds: float
+    ) -> list[float]:
+        """Lengths of the zone's stays of at least `min_seconds` that day."""
+        a, b = _day_range(day)
+        return [
+            s
+            for (s,) in self._rows(
+                "SELECT seconds FROM stays WHERE ts>=? AND ts<? AND camera=? AND zone=? "
+                "AND seconds>=? ORDER BY seconds",
+                (a, b, camera, zone, min_seconds),
+            )
+        ]
 
     def health(self, event: HealthEvent, when: datetime | None = None) -> None:
         self._run(
@@ -202,6 +246,7 @@ class Store:
                 ("summaries", cutoff),
                 ("health", cutoff),
                 ("samples", cutoff_samples),
+                ("headcounts", cutoff_samples),
             ):
                 col = "day" if table == "summaries" else "ts"
                 removed += self._db.execute(

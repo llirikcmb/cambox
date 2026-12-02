@@ -2,7 +2,7 @@ import pytest
 
 from cambox.config import Line, Zone
 from cambox.detect import Track
-from cambox.rules import LineCounter, ZoneOccupancy
+from cambox.rules import FaceMemory, LineCounter, ZoneOccupancy
 
 
 def _track(tid, x, y, w=20, h=40):
@@ -44,6 +44,84 @@ def test_zone_occupancy_uses_anchor():
     z = ZoneOccupancy(Zone(name="z", polygon=[(0, 0), (100, 0), (100, 100), (0, 100)]))
     inside = z.update([_track(1, 50, 50), _track(2, 50, 150), _track(3, 150, 50)])
     assert [t.id for t in inside] == [1]
+
+
+def test_zone_centre_anchor_and_minimum_box_size():
+    z = ZoneOccupancy(
+        Zone(
+            name="desk",
+            polygon=[(0, 0), (100, 0), (100, 100), (0, 100)],
+            anchor="centre",
+            min_width=30,
+            min_height=60,
+        )
+    )
+    cut_by_counter = Track(
+        1, "person", 0.9, (30, 40, 70, 140)
+    )  # bottom outside, centre in
+    far_behind = Track(2, "person", 0.9, (40, 20, 60, 60))  # centre in, box small
+    inside = z.update([cut_by_counter, far_behind], now=0.0)
+    assert [t.id for t in inside] == [1]
+
+
+def test_zone_max_dwell_stops_counting_but_keeps_the_timer():
+    z = ZoneOccupancy(
+        Zone(
+            name="desk",
+            polygon=[(0, 0), (100, 0), (100, 100), (0, 100)],
+            watch=["person"],
+            max_dwell_seconds=10,
+        )
+    )
+    seated = Track(1, "person", 0.9, (40, 10, 60, 50))
+    assert [t.id for t in z.update([seated], now=0.0)] == [1]
+    assert [t.id for t in z.update([seated], now=9.0)] == [1]
+    assert z.update([seated], now=11.0) == []  # over the limit: no longer counted
+    z.update([], now=12.0)
+    assert (
+        z.update([seated], now=13.0) == []
+    )  # a short drop-out does not make a newcomer
+    assert z.dwell(1, now=13.0) == 13.0
+    z.update([], now=30.0)
+    assert [(s.track_id, s.seconds) for s in z.finished] == [(1, 13.0)]
+
+
+def test_face_memory_smooths_scores_and_forgets_old_tracks():
+    m = FaceMemory(threshold=0.5, window=3.0)
+    # 10 fps. #1 faces the camera, #2 sits with their back to it.
+    for i in range(20):
+        facing = m.update({1: 0.9, 2: 0.1}, now=i / 10)
+    assert facing == {1}
+    # #1 looks down at the counter for a second: a minority of the window,
+    # the median keeps them in.
+    for i in range(20, 30):
+        facing = m.update({1: 0.2, 2: 0.1}, now=i / 10)
+    assert facing == {1}
+    # ... but not when it lasts longer than half the window.
+    for i in range(30, 50):
+        facing = m.update({1: 0.2, 2: 0.1}, now=i / 10)
+    assert facing == set()
+    # #2 turns round; a frame the pose model misses keeps the history.
+    for i in range(50, 80):
+        facing = m.update({2: 0.95} if i % 5 else {}, now=i / 10)
+    assert facing == {2}
+    assert m.update({}, now=20.0) == set()  # older than the window: forgotten
+
+
+def test_zone_facing_camera_filters_by_the_facing_set():
+    zone = Zone(
+        name="desk",
+        polygon=[(0, 0), (100, 0), (100, 100), (0, 100)],
+        watch=["person"],
+        facing_camera=True,
+    )
+    z = ZoneOccupancy(zone)
+    a = Track(1, "person", 0.9, (20, 10, 40, 50))
+    b = Track(2, "person", 0.9, (60, 10, 80, 50))
+    assert [t.id for t in z.update([a, b], now=0.0, facing={1})] == [1]
+    assert [t.id for t in z.update([a, b], now=0.2, facing=None)] == [1, 2]  # no scorer
+    plain = ZoneOccupancy(zone.model_copy(update={"facing_camera": False}))
+    assert [t.id for t in plain.update([a, b], now=0.0, facing={1})] == [1, 2]
 
 
 def test_zone_watch_filters_kinds_and_reports_finished_stays():

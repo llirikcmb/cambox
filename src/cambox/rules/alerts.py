@@ -24,14 +24,13 @@ still there).
 
 from __future__ import annotations
 
-import statistics
-from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import time
 
 from cambox.config import Alerting, Rule, in_window
 from cambox.detect import Track
+from cambox.rules.median import RollingMedian
 from cambox.rules.zones import ZoneOccupancy
 
 
@@ -120,7 +119,7 @@ class ZoneRule:
             hold, release, _pick(cfg.cooldown_seconds, defaults.cooldown_seconds)
         )
         self.suppressed = 0  # episodes that started inside the cooldown
-        self._counts: deque[tuple[float, int]] = deque()  # crowd: (t, headcount)
+        self._counts = RollingMedian(cfg.smooth_seconds)  # crowd headcount
         self.window = cfg.window
         self.off_schedule = False
 
@@ -165,7 +164,7 @@ class ZoneRule:
             if over:
                 seconds, subject = max(over, key=lambda p: p[0])
         else:
-            count = self._smoothed(len(tracks), now)
+            count = int(self._counts.push(now, len(tracks)))
             condition = count > self.cfg.limit
         result = self.episode.update(condition, now)
         if result == "silent":
@@ -176,13 +175,6 @@ class ZoneRule:
         if result == "end" and self.cfg.type == "crowd":
             return [self._alert(now, None, None, count, clear=True)]
         return []
-
-    def _smoothed(self, count: int, now: float) -> int:
-        """Median headcount over the last `smooth_seconds`."""
-        self._counts.append((now, count))
-        while now - self._counts[0][0] > self.cfg.smooth_seconds:
-            self._counts.popleft()
-        return int(statistics.median(c for _, c in self._counts))
 
     def _alert(
         self,

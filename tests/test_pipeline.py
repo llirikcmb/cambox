@@ -62,3 +62,76 @@ def test_pipeline_counts_a_crossing_and_a_stay():
     assert len(summary.stays) == 1
     assert summary.stays[0].label == "person"
     assert 4.5 <= summary.stays[0].seconds <= 5.0
+
+
+def test_pipeline_smooths_headcounts_and_keeps_the_peak():
+    camera = Camera(
+        id="cam",
+        rtsp_url="rtsp://x",
+        zones=[Zone(name="z", polygon=[(0, 0), (300, 0), (300, 300), (0, 300)])],
+    )
+    detector = FakeDetector()
+    summary = Summary()
+    pipe = Pipeline(
+        camera,
+        detector,
+        make_tracker(TrackerConfig(), detector.names),
+        EventLog(None),
+        summary,
+    )
+    frame = np.zeros((300, 600, 3), np.uint8)
+    # One person for 5 s at 10 fps; a second one joins at 2.5 s. The 3 s
+    # median reports 2 only from about 4.0 s on.
+    for i in range(50):
+        detector.boxes = [(100, 100, 140, 200, 0)]
+        if i >= 25:
+            detector.boxes.append((200, 100, 240, 200, 0))
+        pipe.process(frame, i / 10)
+    peak, at = summary.peaks["z"]
+    assert peak == 2 and 3.8 <= at <= 4.2
+    ((zone_peak, mean),) = pipe.headcounts.take().values()
+    assert zone_peak == 2 and 1.0 < mean < 1.4
+    assert pipe.headcounts.take() == {}  # nothing since the last call
+
+
+class FakeFaces:
+    def __init__(self) -> None:
+        self.scores: dict[int, float] = {}
+
+    def warmup(self, imgsz=None, frame_hw=None) -> None:
+        pass
+
+    def score(self, frame, tracks, imgsz=None) -> dict[int, float]:
+        return {t.id: self.scores.get(t.id, 0.0) for t in tracks}
+
+
+def test_pipeline_counts_only_faces_turned_to_the_camera():
+    camera = Camera(
+        id="cam",
+        rtsp_url="rtsp://x",
+        zones=[
+            Zone(
+                name="desk",
+                polygon=[(0, 0), (300, 0), (300, 300), (0, 300)],
+                facing_camera=True,
+            )
+        ],
+    )
+    detector = FakeDetector()
+    faces = FakeFaces()
+    pipe = Pipeline(
+        camera,
+        detector,
+        make_tracker(TrackerConfig(), detector.names),
+        EventLog(None),
+        Summary(),
+        faces=faces,
+    )
+    frame = np.zeros((300, 600, 3), np.uint8)
+    detector.boxes = [(100, 100, 140, 200, 0), (200, 100, 240, 200, 0)]
+    for i in range(30):
+        pipe.process(frame, i / 10)
+        # the tracker numbers the two boxes 1 and 2 on the first frame
+        faces.scores = {1: 0.95, 2: 0.05}
+    assert [t.id for t in pipe.zones[0].inside] == [1]
+    assert pipe.facing == {1}

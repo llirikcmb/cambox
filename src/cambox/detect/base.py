@@ -81,6 +81,20 @@ class Detector(Protocol):
     def detect(self, frame: np.ndarray, imgsz: int | None = None) -> Detections: ...
 
 
+class FaceScorer(Protocol):
+    """Per track, how clearly the face is turned to the camera (0 to 1).
+    Shared like the detector; `score` must be safe to call from several
+    threads."""
+
+    def warmup(
+        self, imgsz: int | None = None, frame_hw: tuple[int, int] | None = None
+    ) -> None: ...
+
+    def score(
+        self, frame: np.ndarray, tracks: list[Track], imgsz: int | None = None
+    ) -> dict[int, float]: ...
+
+
 class Tracker(Protocol):
     """One instance per camera; keeps state between frames."""
 

@@ -126,6 +126,7 @@ class Summary:
     stays: list[Stay] = field(default_factory=list)
     alerts: list[Alert] = field(default_factory=list)
     health: list[HealthEvent] = field(default_factory=list)
+    peaks: dict[str, tuple[int, float]] = field(default_factory=dict)  # zone -> (n, t)
 
     def report(self, min_stay: float = 10.0) -> str:
         out: list[str] = []
@@ -150,7 +151,9 @@ class Summary:
                     out.append(
                         f"    {fmt_clock(c.t)}  {c.direction}  #{c.track_id} {c.label}"
                     )
-        zones = sorted({s.zone for s in self.stays})
+        zones = sorted(
+            {s.zone for s in self.stays} | {z for z, (n, _) in self.peaks.items() if n}
+        )
         out.append("stays:" if zones else "stays: none")
         for zone in zones:
             stays = sorted(
@@ -158,8 +161,10 @@ class Summary:
             )
             longest = stays[0].seconds if stays else 0
             long_ones = [s for s in stays if s.seconds >= min_stay]
+            peak = self.peaks.get(zone)
+            at = f", peak {peak[0]} at {fmt_clock(peak[1])}" if peak and peak[0] else ""
             out.append(
-                f"  {zone}: {len(stays)} stays, longest {longest:.0f} s, {len(long_ones)} of them >= {min_stay:.0f} s"
+                f"  {zone}: {len(stays)} stays, longest {longest:.0f} s, {len(long_ones)} of them >= {min_stay:.0f} s{at}"
             )
             for s in long_ones[:15]:
                 out.append(

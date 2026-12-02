@@ -27,10 +27,16 @@ Secrets come from the environment (`.env`). One camera of the stand:
 }
 ```
 
-`imgsz` per camera raises the detector input (the parking lot and the
-entrance run at 1280 for small, distant people). Changing zones or
-thresholds is editing the file and restarting the service, nothing else;
-`uv run cambox check` validates it.
+`imgsz` per camera raises the detector input (the parking lot runs at 1280
+for small, distant people). A zone has four optional fields for views where
+people are cut off by furniture: `"anchor": "centre"` tests the box centre
+instead of the feet; `min_width` and `min_height` (full-frame pixels) drop
+boxes too small to be at the zone's distance; `max_dwell_seconds` drops a
+track that has been inside longer than a customer ever is; `facing_camera`
+counts only people whose face is turned to the camera, which takes the
+people seated with their back to it out of a counter queue (this runs the
+pose model `detector.pose_model` on that camera's frames). Changing zones or thresholds is editing the file
+and restarting the service, nothing else; `uv run cambox check` validates it.
 
 ## Drawing zones
 

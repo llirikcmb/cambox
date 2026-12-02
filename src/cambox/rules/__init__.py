@@ -4,13 +4,17 @@ built on top of them."""
 
 from cambox.rules.alerts import Alert, Episode, ZoneRule, fmt_duration
 from cambox.rules.lines import Crossing, LineCounter
-from cambox.rules.zones import Stay, ZoneOccupancy
+from cambox.rules.median import RollingMedian
+from cambox.rules.zones import FaceMemory, Headcounts, Stay, ZoneOccupancy
 
 __all__ = [
     "Alert",
     "Crossing",
     "Episode",
+    "FaceMemory",
+    "Headcounts",
     "LineCounter",
+    "RollingMedian",
     "Stay",
     "ZoneOccupancy",
     "ZoneRule",

@@ -12,10 +12,20 @@ from __future__ import annotations
 from importlib import import_module
 
 from cambox.config import DetectorConfig, TrackerConfig
-from cambox.detect.base import Detections, Detector, Track, Tracker, kind_of
+from cambox.detect.base import (
+    Detections,
+    Detector,
+    FaceScorer,
+    Track,
+    Tracker,
+    kind_of,
+)
 
 DETECTORS = {
     "ultralytics": "cambox.detect.yolo:YoloDetector",
+}
+FACES = {
+    "ultralytics": "cambox.detect.yolo:YoloFaces",
 }
 TRACKERS = {
     "bytetrack": "cambox.detect.yolo:ByteTracker",
@@ -39,12 +49,18 @@ def make_tracker(cfg: TrackerConfig, names: dict[int, str]) -> Tracker:
     return _load(TRACKERS, "tracker", cfg.backend)(cfg, names)
 
 
+def make_faces(cfg: DetectorConfig) -> FaceScorer:
+    return _load(FACES, "face scorer", cfg.backend)(cfg)
+
+
 __all__ = [
     "Detections",
     "Detector",
+    "FaceScorer",
     "Track",
     "Tracker",
     "kind_of",
     "make_detector",
+    "make_faces",
     "make_tracker",
 ]

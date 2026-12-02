@@ -12,12 +12,20 @@ A rule is bound to a zone and reacts to the kinds of objects it watches
 | type | fires when | example |
 |---|---|---|
 | `enter` | a watched object is inside the zone | R1, a vehicle at the garage doors |
-| `dwell` | a watched object has been inside for `seconds` | R2 (vehicle, 180 s), R4 (person, 45 s), R5 (person, 90 s) |
-| `crowd` | more than `limit` watched objects are inside for `seconds`; an all-clear follows when the count has been back under the limit for `clear_seconds` | R7 (more than 6 for 30 s) and R8 |
+| `dwell` | a watched object has been inside for `seconds` | R2 (vehicle, 180 s), R4 (person, 45 s) |
+| `crowd` | more than `limit` watched objects are inside for `seconds`; an all-clear follows when the count has been back under the limit for `clear_seconds` | R5 (a queue of 3 or more at the counter for 30 s) and R6; R7 (more than 6 in the waiting room for 30 s) and R8 |
 
 "Inside" is decided by the bottom centre of the box, the point where the
-object touches the ground. Lines (R3, R6) are not rules: they count
-crossings in both directions into the history and the daily summary.
+object touches the ground. A zone can test the box centre instead
+(`"anchor": "centre"`) where the feet are hidden, as at a service counter;
+such a zone also drops boxes below `min_width` / `min_height` pixels (people
+further away, seen through the zone), with `max_dwell_seconds` people who
+have stood or sat there for longer than that, and with `facing_camera`
+people whose face is not turned to the camera (seated behind the queue
+with their back to it; a pose model decides, see
+[operations.md](operations.md)). Lines (R3) are not rules:
+they count crossings in both directions into the history and the daily
+summary.
 
 ## One alert per episode
 

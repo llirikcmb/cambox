@@ -205,9 +205,13 @@ def main(argv: list[str] | None = None) -> int:
                 hw = ref.shape[:2] if ref is not None else None
             for size in sizes if args.imgsz else [cam.imgsz or site.detector.imgsz]:
                 shapes.add(input_shape(size, hw))
-        for shape in sorted(shapes):
-            print(f"engine for input {shape[0]}x{shape[1]}: ", end="", flush=True)
-            print(export_engine(site.detector.model, shape, args.force))
+        models = [site.detector.model]
+        if any(z.facing_camera for c in site.cameras for z in c.zones):
+            models.append(site.detector.pose_model)
+        for model in models:
+            for shape in sorted(shapes):
+                print(f"{model} for input {shape[0]}x{shape[1]}: ", end="", flush=True)
+                print(export_engine(model, shape, args.force))
         return 0
 
     if args.command == "summary":

@@ -24,6 +24,7 @@ from cambox.rules import Alert, Crossing
 
 _FONT = cv2.FONT_HERSHEY_SIMPLEX
 ZONE_COLOR = (0, 200, 255)  # BGR: amber
+COUNTED = (255, 255, 255)  # tracks inside a zone
 LINE_COLOR = (255, 160, 0)  # BGR: blue
 HIGHLIGHT = (0, 255, 0)
 TRACK_COLORS = {"person": (80, 220, 80), "bicycle": (200, 200, 80)}  # others: vehicles
@@ -174,7 +175,9 @@ def draw_tracks(
     tracks: list[Track],
     flash_ids: dict[int, str] | None = None,
     dwell: dict[int, list[tuple[str, float]]] | None = None,
+    anchor: str = "bottom",
 ) -> None:
+    """`anchor` is the point the camera's zones test ("bottom" or "centre")."""
     flash_ids = flash_ids or {}
     dwell = dwell or {}
     for t in tracks:
@@ -192,8 +195,14 @@ def draw_tracks(
                 3,
                 cv2.LINE_AA,
             )
-        cv2.rectangle(img, (x1, y1), (x2, y2), color, 2)
-        cv2.circle(img, t.anchor, 5, color, -1, cv2.LINE_AA)
+        if t.id in dwell:
+            # Counted by a zone: thick white frame, so that who is in and
+            # who is not can be told at a glance.
+            cv2.rectangle(img, (x1, y1), (x2, y2), COUNTED, 4)
+        else:
+            cv2.rectangle(img, (x1, y1), (x2, y2), color, 2)
+        point = t.anchor if anchor == "bottom" else ((x1 + x2) // 2, (y1 + y2) // 2)
+        cv2.circle(img, point, 5, color, -1, cv2.LINE_AA)
         _label(img, f"#{t.id} {t.label} {t.conf:.2f}", (x1, max(y1, 20)), color)
         # Dwell time per zone, under the bottom-left corner of the box.
         for i, (zone, seconds) in enumerate(dwell.get(t.id, [])):
@@ -248,7 +257,8 @@ def draw(frame: np.ndarray, camera: Camera, info: FrameInfo) -> np.ndarray:
         for ts, ev in info.recent
         if info.now - ts < info.flash_seconds
     }
-    draw_tracks(out, info.tracks, flash_ids, info.dwell)
+    anchor = "centre" if any(z.anchor == "centre" for z in camera.zones) else "bottom"
+    draw_tracks(out, info.tracks, flash_ids, info.dwell, anchor)
     draw_hud(
         out,
         camera.id,

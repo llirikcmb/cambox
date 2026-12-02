@@ -1,7 +1,9 @@
 {
   "site_name": "Oakfield Campus (development stand)",
   "processing_fps": 10,
-  "detector": { "tensorrt": true },
+  "detector": {
+    "tensorrt": true
+  },
   "alerting": {
     "release_seconds": 30,
     "cooldown_seconds": 60,
@@ -93,50 +95,44 @@
       ]
     },
     {
-      "id": "entrance",
-      "rtsp_url": "rtsp://localhost:8554/entrance",
-      "reference_frame": "configs/reference/entrance.jpg",
+      "id": "counter",
+      "rtsp_url": "rtsp://localhost:8554/counter",
+      "reference_frame": "configs/reference/counter.jpg",
       "imgsz": 1280,
       "zones": [
         {
-          "name": "ramp",
+          "name": "desk",
           "polygon": [
-            [440, 630],
-            [468, 563],
-            [495, 440],
-            [772, 443],
-            [775, 641],
-            [948, 714],
-            [1248, 698],
-            [1378, 1066],
-            [708, 1063],
-            [337, 1071]
+            [2, 595],
+            [4, 7],
+            [557, 5],
+            [584, 381],
+            [1151, 393],
+            [1182, 633]
           ],
           "watch": ["person"],
           "grace_seconds": 1.5,
           "handover_seconds": 5.0,
-          "handover_px": 100
-        }
-      ],
-      "lines": [
-        {
-          "name": "door",
-          "a": [669, 1069],
-          "b": [686, 629],
-          "forward": "in",
-          "backward": "out",
-          "watch": ["person"],
-          "cooldown_seconds": 3.0
+          "handover_px": 100,
+          "anchor": "centre",
+          "min_width": 160,
+          "min_height": 250,
+          "max_dwell_seconds": 180.0,
+          "facing_camera": true
         }
       ],
       "rules": [
         {
           "id": "R5",
-          "type": "dwell",
-          "zone": "ramp",
+          "type": "crowd",
+          "zone": "desk",
           "watch": ["person"],
-          "seconds": 90,
-          "text": "Entrance A: person at the door for {duration}"
+          "limit": 2,
+          "seconds": 30,
+          "clear_seconds": 60,
+          "clear_id": "R6",
+          "text": "Counter: queue of {count}",
+          "clear_text": "Counter: queue is down to {count}"
         }
       ]
     },

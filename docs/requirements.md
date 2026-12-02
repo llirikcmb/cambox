@@ -104,8 +104,8 @@ want for the pilot.
 | R2 | `yard` | A vehicle stays inside `apron` | longer than 3 min (a normal arrival waits 1 to 2 min for the door to open and must not alert) | "Yard: vehicle waiting at the gate for 3 min" |
 | R3 | `parking` | A vehicle crosses `lot_entrance` | per crossing, counted in both directions | no alert; counts go to the daily summary |
 | R4 | `parking` | A person stays inside `rows` | longer than 45 s | "Parking: person between cars for 45 s" |
-| R5 | `entrance` | A person stays inside `ramp` | longer than 90 s | "Entrance A: person at the door for 90 s" |
-| R6 | `entrance` | A person crosses `door` | per crossing, both directions | no alert; counts go to the daily summary |
+| R5 | `counter` | N or more people inside `desk` (the queue at the counter) | N = 3, sustained for 30 s | "Counter: queue of 4" |
+| R6 | `counter` | The queue drops back below N | sustained for 60 s after R5 | "Counter: queue is down to 1" |
 | R7 | `waiting` | More than N people inside `seating` | N = 6, sustained for 30 s | "Waiting room: 7 people, over the limit" |
 | R8 | `waiting` | Occupancy drops back below N | sustained for 60 s after R7 | "Waiting room: back to normal (4 people)" |
 
@@ -118,11 +118,15 @@ Rule behaviour that applies to every rule:
   60 s even if a new episode starts.
 - **Debounce.** A track has to exist for at least 1 s (configurable) before
   it can trigger anything, to ignore one-frame detections.
-- **Headcount smoothing.** For R7/R8 the number of people is the median over
-  the last 3 s, so that one person the detector misses for a few frames does
-  not reset the 30 s timer.
+- **Headcount smoothing.** For R5/R6 and R7/R8 the number of people is the
+  median over the last 3 s, so that one person the detector misses for a few
+  frames does not reset the 30 s timer.
 - **Anchor point.** "Inside a zone" is decided by the bottom centre of the
-  bounding box (the feet or the wheels), not the box centre.
+  bounding box (the feet or the wheels), not the box centre. The counter
+  camera is the exception: the counter hides the feet, so its zone tests the
+  box centre, ignores boxes too small to be a person at the counter and
+  counts only people facing the camera, which leaves out the guests seated
+  behind the queue with their back to it.
 - **Schedule (optional).** A rule can be limited to a time window, for
   example 18:00 to 07:00. For the pilot all rules are active around the
   clock so that the daytime footage exercises them.
@@ -172,7 +176,11 @@ Every alert is one Telegram message to the configured group:
 At 07:00 local time (configurable) send one message with yesterday's numbers:
 
 - `parking`: vehicles in, vehicles out (R3);
-- `entrance`: people out, people in (R6);
+- `counter`: minutes with a queue of 3 or more and the longest queue of the
+  day; how many people stood at the counter and for how long (median and
+  longest time from arriving at the counter to leaving it);
+- `waiting`: the same for the waiting room (minutes over the limit, peak,
+  time spent);
 - per camera: number of alerts by rule, minutes offline;
 - for the box: uptime, average FPS per camera, disk used by clips.
 

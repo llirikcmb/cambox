@@ -33,6 +33,33 @@ class Zone(BaseModel):
     grace_seconds: float = Field(default=1.5, ge=0)
     handover_seconds: float = Field(default=5.0, ge=0)
     handover_px: int = Field(default=100, ge=0)
+    # Which point of the box is tested against the polygon: "bottom" is the
+    # bottom centre (feet, wheels); "centre" is the box centre, for views
+    # where the feet are hidden, such as customers behind a counter.
+    anchor: Literal["bottom", "centre"] = "bottom"
+    # Boxes narrower or lower than this (full-frame pixels) are not inside:
+    # people further from the camera than the zone, seen through it. 0 is off.
+    min_width: int = Field(default=0, ge=0)
+    min_height: int = Field(default=0, ge=0)
+    # A track inside for longer than this stops counting (someone seated
+    # right behind a queue, staff); its timer keeps running so it does not
+    # come back as a newcomer. Not for zones with dwell rules. None is off.
+    max_dwell_seconds: float | None = Field(default=None, gt=0)
+    # Count only people whose face is turned to the camera. Needs the pose
+    # model (detector.pose_model) on this camera's frames. For a counter
+    # seen from behind the staff: customers face the camera, people seated
+    # at the tables behind them with their back to it do not.
+    facing_camera: bool = False
+
+
+# Zone options written to site.json only when they differ from the default.
+_ZONE_OPTIONAL = {
+    "anchor": "bottom",
+    "min_width": 0,
+    "min_height": 0,
+    "max_dwell_seconds": None,
+    "facing_camera": False,
+}
 
 
 class Line(BaseModel):
@@ -69,10 +96,10 @@ class Rule(BaseModel):
 
     `enter`: alert as soon as a watched object is inside the zone (R1).
     `dwell`: alert when a watched object has been inside for `seconds` (R2,
-    R4, R5); the caption gets the measured time.
+    R4); the caption gets the measured time.
     `crowd`: alert when more than `limit` watched objects are inside for
-    `seconds` (R7), and an all-clear when the count has been back under the
-    limit for `clear_seconds` (R8).
+    `seconds` (R5 queue, R7), and an all-clear when the count has been back
+    under the limit for `clear_seconds` (R6, R8).
 
     Every rule produces one alert per episode: the episode starts when the
     condition becomes true and ends when it has been false for
@@ -82,7 +109,7 @@ class Rule(BaseModel):
     `schedule` limits the rule to a daily window of local time,
     "18:00-07:00" (may cross midnight); outside it the rule is off and an
     open episode ends without a message. No schedule means around the clock.
-    Line crossings (R3, R6) are counts, not rules; see `Line`.
+    Line crossings (R3) are counts, not rules; see `Line`.
     """
 
     id: str  # R1, R2, ... as used in alerts and the summary
@@ -230,6 +257,9 @@ class DetectorConfig(BaseModel):
     device: str = "auto"  # "auto", "cpu", "0", ...
     # COCO class ids kept: person, bicycle, car, motorcycle, bus, truck
     classes: list[int] = [0, 1, 2, 3, 5, 7]
+    # Pose model behind `facing_camera` zones; loaded only if a zone asks for
+    # it, run only on that camera's frames, same device and precision.
+    pose_model: str = "models/yolo11n-pose.pt"
 
 
 class TrackerConfig(BaseModel):
@@ -321,6 +351,14 @@ _POINT = re.compile(r"\[\s+(-?\d+),\s+(-?\d+)\s+\]")
 _WORDS = re.compile(r'\[\s+("[a-z_]+"(?:,\s+"[a-z_]+")*)\s+\]')
 
 
+def _dump_shape(shape: BaseModel) -> dict:
+    d = shape.model_dump()
+    for k, default in _ZONE_OPTIONAL.items():
+        if k in d and d[k] == default:
+            del d[k]
+    return d
+
+
 def save(site: SiteConfig, path: str | Path) -> None:
     """Write site.json, keeping whatever else the file holds.
 
@@ -341,7 +379,7 @@ def save(site: SiteConfig, path: str | Path) -> None:
         if cam.reference_frame:
             entry["reference_frame"] = cam.reference_frame
         for key in ("zones", "lines", "landmarks"):
-            shapes = [s.model_dump() for s in getattr(cam, key)]
+            shapes = [_dump_shape(s) for s in getattr(cam, key)]
             if shapes or key in entry:
                 entry[key] = shapes
     raw["cameras"] = [by_id[c["id"]] for c in raw.get("cameras", [])] + [

@@ -12,12 +12,14 @@ sends a day twice.
 from __future__ import annotations
 
 import logging
+import statistics
 import threading
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from cambox.config import SiteConfig
+from cambox.rules import fmt_duration
 from cambox.store import Store
 
 log = logging.getLogger(__name__)
@@ -36,6 +38,11 @@ def clips_usage(root: Path) -> tuple[int, int]:
     return sum(p.stat().st_size for p in files), len(files)
 
 
+# Stays shorter than this (someone walking through the zone) are left out
+# of the stay statistics of the summary.
+STAY_MIN_SECONDS = 10.0
+
+
 def build_report(store: Store, day: date, site: SiteConfig) -> str:
     lines = [f"{site.site_name}: summary for {day.isoformat()}"]
     counts = store.line_counts(day)
@@ -47,6 +54,20 @@ def build_report(store: Store, day: date, site: SiteConfig) -> str:
                 f"{cam.id} {ln.name}: {n.get(ln.forward, 0)} {ln.forward}, "
                 f"{n.get(ln.backward, 0)} {ln.backward} ({kinds})"
             )
+    for cam in site.cameras:
+        for rule in cam.rules:
+            if rule.type != "crowd":
+                continue
+            over, peak = store.zone_minutes(day, cam.id, rule.zone, rule.limit)
+            text = f"{cam.id} {rule.zone}: more than {rule.limit} for {over} min, peak {peak}"
+            secs = store.stay_seconds(day, cam.id, rule.zone, STAY_MIN_SECONDS)
+            if secs:
+                text += (
+                    f"; {len(secs)} stays over {STAY_MIN_SECONDS:.0f} s, "
+                    f"median {fmt_duration(statistics.median(secs))}, "
+                    f"longest {fmt_duration(max(secs))}"
+                )
+            lines.append(text)
     alerts = store.alert_counts(day)
     if alerts:
         per_cam: dict[str, list[str]] = {}

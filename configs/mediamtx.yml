@@ -1,13 +1,13 @@
 # MediaMTX configuration that emulates the four pilot cameras of the brief
-# (docs/requirements.md, section 2) from MEVA clips, plus two extra clips for
-# negative tests. Start it from the repository root with `make streams`.
+# (docs/requirements.md, section 2) from MEVA and Cafe footage, plus extra
+# clips for negative tests. Start it from the repository root with `make streams`.
 #
 # Each camera is an ffmpeg process (scripts/publish_stream.sh) that reads
 # data/streams/<camera>.mkv (built by scripts/build_streams.sh), plays it at
 # real-time speed, loops it forever and publishes it here without re-encoding.
 # For cambox the result is indistinguishable from a real RTSP camera:
 #
-#   rtsp://localhost:8554/yard      rtsp://localhost:8554/entrance
+#   rtsp://localhost:8554/yard      rtsp://localhost:8554/counter
 #   rtsp://localhost:8554/parking   rtsp://localhost:8554/waiting
 #
 # The same streams can be watched in a browser (WebRTC) at
@@ -42,7 +42,7 @@ paths:
     runOnInit: scripts/publish_stream.sh
   parking:
     runOnInit: scripts/publish_stream.sh
-  entrance:
+  counter:
     runOnInit: scripts/publish_stream.sh
   waiting:
     runOnInit: scripts/publish_stream.sh

@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_stand_config_loads():
     site = config.load(str(ROOT / "configs" / "site.json"))
-    assert [c.id for c in site.cameras] == ["yard", "parking", "entrance", "waiting"]
+    assert [c.id for c in site.cameras] == ["yard", "parking", "counter", "waiting"]
     assert site.processing_fps == 10
 
 

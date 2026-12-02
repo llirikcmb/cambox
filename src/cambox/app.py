@@ -33,13 +33,29 @@ from cambox.clips import ClipRecorder
 from cambox.config import Alerting, Camera, SiteConfig
 from cambox.debug import overlay
 from cambox.debug.sinks import FfmpegSink, FileSink, StreamSink
-from cambox.detect import Detector, Track, Tracker, make_detector, make_tracker
+from cambox.detect import (
+    Detector,
+    FaceScorer,
+    Track,
+    Tracker,
+    make_detector,
+    make_faces,
+    make_tracker,
+)
 from cambox.events import EventLog, Summary, fmt_clock
 from cambox.health import HealthEvent, OfflineWatch, ViewCheck, side_by_side
 from cambox.memprof import MemLog
 from cambox.notify import TelegramNotifier
 from cambox.report import ReportScheduler
-from cambox.rules import Alert, Crossing, LineCounter, ZoneOccupancy, ZoneRule
+from cambox.rules import (
+    Alert,
+    Crossing,
+    FaceMemory,
+    Headcounts,
+    LineCounter,
+    ZoneOccupancy,
+    ZoneRule,
+)
 from cambox.store import Store
 from cambox.stream.reader import FileReader, RtspReader
 
@@ -71,9 +87,11 @@ class Pipeline:
         view: ViewCheck | None = None,
         on_health: Callable[[HealthEvent, np.ndarray | None], None] | None = None,
         wall: Callable[[float], datetime] | None = None,
+        faces: FaceScorer | None = None,
     ) -> None:
         """`wall` maps pipeline time to the local clock; rules with a
-        `schedule` need it and are always on without it."""
+        `schedule` need it and are always on without it. `faces` is needed
+        by zones with `facing_camera` and ignored by the others."""
         alerting = alerting or Alerting()
         self.camera = camera
         self.clips = clips
@@ -86,6 +104,16 @@ class Pipeline:
         self.summary = summary
         self.lines = [LineCounter(ln) for ln in camera.lines]
         self.zones = [ZoneOccupancy(z) for z in camera.zones]
+        needs_faces = any(z.facing_camera for z in camera.zones)
+        self.faces = faces if needs_faces else None
+        if needs_faces and faces is None:
+            log.warning(
+                "%s: a zone asks for facing_camera but no face scorer is set; "
+                "everybody counts",
+                camera.id,
+            )
+        self._face_memory = FaceMemory()
+        self.facing: set[int] | None = None
         by_name = {z.zone.name: z for z in self.zones}
         self.rules = [
             ZoneRule(r, camera.id, by_name[r.zone], alerting) for r in camera.rules
@@ -96,6 +124,11 @@ class Pipeline:
         self.recent: list[tuple[float, Crossing]] = []
         self.alerts: list[tuple[float, Alert]] = []
         self._seen: dict[int, tuple[float, float]] = {}  # track id -> first, last t
+        # Smoothed headcount per zone; the worker takes a row per minute from
+        # it, the summary shows its peaks.
+        self.headcounts = Headcounts()
+        if summary is not None:
+            summary.peaks = self.headcounts.peaks
 
     def process(self, frame, t: float) -> None:
         """Run one new frame taken at pipeline time `t` through all stages."""
@@ -116,8 +149,13 @@ class Pipeline:
             first = self._seen.get(tr.id, (t, t))[0]
             self._seen[tr.id] = (first, t)
         self._seen = {k: v for k, v in self._seen.items() if t - v[1] < 60}
+        if self.faces is not None:
+            t1 = time.perf_counter()
+            scores = self.faces.score(frame, self.tracks, self.camera.imgsz)
+            self.infer_ms += (time.perf_counter() - t1) * 1000
+            self.facing = self._face_memory.update(scores, t)
         for zone in self.zones:
-            zone.update(self.tracks, t)
+            zone.update(self.tracks, t, self.facing)
             for new_id, dist, age, lost_id in zone.misses:
                 log.debug(
                     "%s: %s: new #%d, nearest lost #%d at %.0f px, %.1f s ago",
@@ -150,6 +188,8 @@ class Pipeline:
                     self.events.stay(cam, stay)
                     if self.summary is not None:
                         self.summary.stays.append(stay)
+        for zone in self.zones:
+            self.headcounts.update(zone.zone.name, len(zone.inside), t)
         for counter in self.lines:
             for ev in counter.update(self.tracks, t):
                 log.info(
@@ -249,6 +289,18 @@ def clip_recorder(
     return ClipRecorder(
         camera, site.clips, fps, lambda t: wall(t).strftime("%Y%m%d-%H%M%S"), on_clip
     )
+
+
+def face_scorer(site: SiteConfig, cameras: list[Camera]) -> FaceScorer | None:
+    """The pose model, loaded and warmed up only if one of the cameras has a
+    zone with `facing_camera`."""
+    needing = [c for c in cameras if any(z.facing_camera for z in c.zones)]
+    if not needing:
+        return None
+    faces = make_faces(site.detector)
+    for size in {c.imgsz or site.detector.imgsz for c in needing}:
+        faces.warmup(size)
+    return faces
 
 
 def view_check(site: SiteConfig, camera: Camera) -> ViewCheck | None:
@@ -405,6 +457,8 @@ class CameraWorker(threading.Thread):
                     # One row per minute: the daily summary derives running
                     # time, offline minutes and average fps from these.
                     self.store.sample(self.camera.id, self.measured_fps)
+                    for zone, (peak, mean) in self.pipeline.headcounts.take().items():
+                        self.store.headcount(self.camera.id, zone, peak, mean)
                     last_sample = now
 
                 next_tick += period
@@ -448,6 +502,7 @@ def run(
     detector = make_detector(site.detector)
     for size in {c.imgsz or site.detector.imgsz for c in cameras}:
         detector.warmup(size)
+    faces = face_scorer(site, cameras)
     store = Store(site.db)
     events = EventLog(events_path, wall_clock=True, store=store)
     rate = fps or site.processing_fps
@@ -473,6 +528,7 @@ def run(
                 view=view_check(site, c),
                 on_health=health_sender(site, c, notifier),
                 wall=_live_wall,
+                faces=faces,
             ),
             rate,
             debug,
@@ -558,6 +614,7 @@ def replay(
     reader = FileReader(str(path), fps or site.processing_fps)
     detector = make_detector(site.detector)
     detector.warmup(camera.imgsz or site.detector.imgsz)
+    faces = face_scorer(site, [camera])
     summary = Summary()
     events = EventLog(events_path)
     notifier = TelegramNotifier.from_env(site.telegram) if telegram else None
@@ -592,6 +649,7 @@ def replay(
         view=view_check(site, camera),
         on_health=health_sender(site, camera, notifier),
         wall=wall if clock is not None else None,
+        faces=faces,
     )
     sink: FileSink | None = None
     log.info(

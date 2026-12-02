@@ -8,6 +8,10 @@ call from several threads at once; inference is short (about 7 ms for
 YOLO11n at 640 px on an RTX 3050), so the lock costs little. Batching all
 cameras into one call is a later optimisation.
 
+`YoloFaces` runs the YOLO11 pose model on a frame and tells, per track,
+how clearly the face is turned to the camera, for zones with
+`facing_camera`. It is loaded only when such a zone exists.
+
 `ByteTracker` is a thin wrapper around the ultralytics ByteTrack
 implementation (already installed with YOLO). Its output is a list of
 `Track` objects in pixel coordinates of the full frame.
@@ -76,15 +80,61 @@ def export_engine(model: str, shape: tuple[int, int], force: bool = False) -> Pa
     return out
 
 
+class _Model:
+    """One YOLO model as a .pt file plus, with TensorRT on, the FP16 engine
+    built by `cambox export` for each input shape in use."""
+
+    def __init__(self, path: str, task: str, cfg: DetectorConfig) -> None:
+        self.path = path
+        self.task = task
+        self.tensorrt = cfg.tensorrt
+        self.device = _pick_device(cfg.device)
+        self.half = cfg.half and self.device != "cpu"
+        self.pt = YOLO(path)
+        self._engines: dict[tuple[int, int], YOLO | None] = {}
+        self._lock = threading.Lock()
+
+    def predict(self, frame: np.ndarray, size: int, **kw):
+        """One frame through the engine for its shape, or the .pt model;
+        `kw` are extra ultralytics predict arguments (conf, classes, ...)."""
+        shape = input_shape(size, frame.shape[:2])
+        with self._lock:
+            model, is_engine = self.pick(shape)
+            return model.predict(
+                frame,
+                imgsz=list(shape) if is_engine else size,
+                device=self.device,
+                quantize=None if is_engine or not self.half else "fp16",
+                verbose=False,
+                **kw,
+            )[0]
+
+    def pick(self, shape: tuple[int, int]) -> tuple[YOLO, bool]:
+        """The engine for this input shape if TensorRT is on and it was
+        built, else the .pt model. Returns (model, is_engine)."""
+        if not self.tensorrt or self.device == "cpu":
+            return self.pt, False
+        if shape not in self._engines:
+            path = engine_path(self.path, shape)
+            if path.exists():
+                self._engines[shape] = YOLO(str(path), task=self.task)
+                log.info("using %s", path)
+            else:
+                self._engines[shape] = None
+                log.warning(
+                    "%s missing, run `cambox export`; using %s", path, self.path
+                )
+        engine = self._engines[shape]
+        return (engine, True) if engine is not None else (self.pt, False)
+
+
 class YoloDetector:
     def __init__(self, cfg: DetectorConfig) -> None:
         self.cfg = cfg
-        self.device = _pick_device(cfg.device)
-        self.half = cfg.half and self.device != "cpu"
-        self._pt = YOLO(cfg.model)
-        self.names: dict[int, str] = self._pt.names
-        self._engines: dict[tuple[int, int], YOLO | None] = {}
-        self._lock = threading.Lock()
+        self._model = _Model(cfg.model, "detect", cfg)
+        self.device = self._model.device
+        self.half = self._model.half
+        self.names: dict[int, str] = self._model.pt.names
         log.info(
             "detector %s on %s, imgsz %d, fp16=%s, tensorrt=%s",
             cfg.model,
@@ -93,24 +143,6 @@ class YoloDetector:
             self.half,
             cfg.tensorrt,
         )
-
-    def _model_for(self, shape: tuple[int, int]) -> tuple[YOLO, bool]:
-        """The engine for this input shape if TensorRT is on and it was
-        built, else the .pt model. Returns (model, is_engine)."""
-        if not self.cfg.tensorrt or self.device == "cpu":
-            return self._pt, False
-        if shape not in self._engines:
-            path = engine_path(self.cfg.model, shape)
-            if path.exists():
-                self._engines[shape] = YOLO(str(path), task="detect")
-                log.info("using %s", path)
-            else:
-                self._engines[shape] = None
-                log.warning(
-                    "%s missing, run `cambox export`; using %s", path, self.cfg.model
-                )
-        engine = self._engines[shape]
-        return (engine, True) if engine is not None else (self._pt, False)
 
     def warmup(
         self, imgsz: int | None = None, frame_hw: tuple[int, int] | None = None
@@ -121,28 +153,88 @@ class YoloDetector:
         self.detect(np.zeros((h, w, 3), dtype=np.uint8), imgsz=size)
 
     def detect(self, frame: np.ndarray, imgsz: int | None = None) -> Detections:
-        size = imgsz or self.cfg.imgsz
-        shape = input_shape(size, frame.shape[:2])
-        with self._lock:
-            model, is_engine = self._model_for(shape)
-            result = model.predict(
-                frame,
-                imgsz=list(shape) if is_engine else size,
-                conf=self.cfg.conf,
-                classes=self.cfg.classes,
-                # One box per object even when it scores as car and truck
-                # at once; the rules do not tell vehicle classes apart.
-                agnostic_nms=True,
-                device=self.device,
-                quantize=None if is_engine or not self.half else "fp16",
-                verbose=False,
-            )[0]
+        result = self._model.predict(
+            frame,
+            imgsz or self.cfg.imgsz,
+            conf=self.cfg.conf,
+            classes=self.cfg.classes,
+            # One box per object even when it scores as car and truck at
+            # once; the rules do not tell vehicle classes apart.
+            agnostic_nms=True,
+        )
         boxes = result.boxes
         return Detections(
             xyxy=boxes.xyxy.cpu().numpy().astype(np.float32),
             conf=boxes.conf.cpu().numpy().astype(np.float32),
             cls=boxes.cls.cpu().numpy().astype(int),
         )
+
+
+# COCO key points 0-2: nose, left eye, right eye.
+FACE_POINTS = slice(0, 3)
+FACE_IOU = 0.5  # a pose box must overlap the track's box this much to count
+
+
+class YoloFaces:
+    """Face-to-camera score per track from the YOLO11 pose model.
+
+    The pose model runs on the whole frame; the pose box that overlaps a
+    track's box best gives the confidence of its nose and eye key points,
+    and the largest of the three is the score. Measured on the counter
+    footage: 0.9 and above for someone facing the camera, below 0.2 for the
+    back of a head, 0.2 to 0.4 while a face is turned down to the counter
+    for a moment. Medical masks do not matter, the eyes show and the model
+    places the nose from the shape of the head. Tracks without a matching
+    pose box are left out of the result (unknown, not zero).
+    """
+
+    def __init__(self, cfg: DetectorConfig) -> None:
+        self.cfg = cfg
+        self._model = _Model(cfg.pose_model, "pose", cfg)
+        log.info("face scorer %s on %s", cfg.pose_model, self._model.device)
+
+    def warmup(
+        self, imgsz: int | None = None, frame_hw: tuple[int, int] | None = None
+    ) -> None:
+        size = imgsz or self.cfg.imgsz
+        h, w = frame_hw or (1080, 1920)
+        self._model.predict(np.zeros((h, w, 3), dtype=np.uint8), size, conf=0.2)
+
+    def score(
+        self, frame: np.ndarray, tracks: list[Track], imgsz: int | None = None
+    ) -> dict[int, float]:
+        people = [t for t in tracks if t.kind == "person"]
+        if not people:
+            return {}
+        result = self._model.predict(frame, imgsz or self.cfg.imgsz, conf=0.2)
+        if result.keypoints is None or len(result.boxes) == 0:
+            return {}
+        conf = result.keypoints.conf
+        if conf is None:
+            return {}
+        boxes = result.boxes.xyxy.cpu().numpy()
+        faces = conf[:, FACE_POINTS].max(dim=1).values.cpu().numpy()
+        out: dict[int, float] = {}
+        for t in people:
+            ious = _iou(np.array(t.xyxy, dtype=np.float32), boxes)
+            i = int(ious.argmax())
+            if ious[i] >= FACE_IOU:
+                out[t.id] = float(faces[i])
+        return out
+
+
+def _iou(box: np.ndarray, boxes: np.ndarray) -> np.ndarray:
+    """IoU of one box with each of `boxes`, all as x1 y1 x2 y2."""
+    ix = np.clip(
+        np.minimum(box[2], boxes[:, 2]) - np.maximum(box[0], boxes[:, 0]), 0, None
+    )
+    iy = np.clip(
+        np.minimum(box[3], boxes[:, 3]) - np.maximum(box[1], boxes[:, 1]), 0, None
+    )
+    inter = ix * iy
+    area = (box[2] - box[0]) * (box[3] - box[1])
+    areas = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
+    return inter / np.maximum(area + areas - inter, 1e-6)
 
 
 class ByteTracker:
