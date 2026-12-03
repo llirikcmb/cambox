@@ -1,0 +1,47 @@
+# Production deployment: one container, restarted by Docker after a crash or
+# a power cut. See docs/deploy.md.
+#
+#   docker compose up -d --build        start (builds the image the first time)
+#   docker compose logs -f              watch
+#   docker compose down                 stop
+#
+# Mounts: configs/ (site.json and reference frames, read-only), data/
+# (history, clips, soak logs) and models/ (weights and TensorRT engines,
+# built on this box). Secrets come from .env next to this file.
+
+services:
+  cambox:
+    image: cambox:latest
+    build: .
+    restart: unless-stopped
+    # Run as the host user, so that clips, the history and the engines in
+    # the mounted directories belong to you, not to root. Set CAMBOX_UID and
+    # CAMBOX_GID in .env if your user is not 1000:1000 (`id -u`, `id -g`).
+    user: "${CAMBOX_UID:-1000}:${CAMBOX_GID:-1000}"
+    # Cameras are on the LAN and the debug video goes to a local MediaMTX,
+    # so the container shares the host network; nothing listens inbound.
+    network_mode: host
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: ${TZ:-UTC}
+      CAMBOX_SITE: configs/site.json
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./data:/app/data
+      - ./models:/app/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    # Let the camera threads, the clip encoder and the Telegram queue finish.
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"

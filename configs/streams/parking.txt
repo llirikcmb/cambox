@@ -1,0 +1,2 @@
+# Camera "parking" (brief, section 2).
+file '../../data/samples/2018-03-07.16-50-06.16-55-06.school.G424.r13.avi'

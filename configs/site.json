@@ -1,0 +1,176 @@
+{
+  "site_name": "Oakfield Campus (development stand)",
+  "processing_fps": 10,
+  "detector": {
+    "tensorrt": true
+  },
+  "alerting": {
+    "release_seconds": 30,
+    "cooldown_seconds": 60,
+    "debounce_seconds": 1.0
+  },
+  "cameras": [
+    {
+      "id": "yard",
+      "rtsp_url": "rtsp://localhost:8554/yard",
+      "reference_frame": "configs/reference/yard.jpg",
+      "zones": [
+        {
+          "name": "apron",
+          "polygon": [
+            [11, 1066],
+            [10, 868],
+            [304, 756],
+            [650, 787],
+            [832, 678],
+            [1427, 751],
+            [1391, 1075]
+          ],
+          "watch": ["person", "vehicle"],
+          "grace_seconds": 1.5,
+          "handover_seconds": 5.0,
+          "handover_px": 100
+        }
+      ],
+      "rules": [
+        {
+          "id": "R1",
+          "type": "enter",
+          "zone": "apron",
+          "text": "Yard: {kind} at the garage doors"
+        },
+        {
+          "id": "R2",
+          "type": "dwell",
+          "zone": "apron",
+          "watch": ["vehicle"],
+          "seconds": 180,
+          "text": "Yard: vehicle waiting at the gate for {duration}"
+        }
+      ]
+    },
+    {
+      "id": "parking",
+      "rtsp_url": "rtsp://localhost:8554/parking",
+      "reference_frame": "configs/reference/parking.jpg",
+      "imgsz": 1280,
+      "lines": [
+        {
+          "name": "lot_entrance",
+          "a": [1591, 256],
+          "b": [1539, 295],
+          "forward": "in",
+          "backward": "out",
+          "watch": ["vehicle"],
+          "cooldown_seconds": 3.0
+        }
+      ],
+      "zones": [
+        {
+          "name": "rows",
+          "polygon": [
+            [8, 290],
+            [1018, 264],
+            [1463, 305],
+            [1907, 410],
+            [1907, 410],
+            [1903, 1071],
+            [10, 1062]
+          ],
+          "watch": ["person"],
+          "grace_seconds": 1.5,
+          "handover_seconds": 5.0,
+          "handover_px": 100
+        }
+      ],
+      "rules": [
+        {
+          "id": "R4",
+          "type": "dwell",
+          "zone": "rows",
+          "watch": ["person"],
+          "seconds": 45,
+          "text": "Parking: person between cars for {duration}"
+        }
+      ]
+    },
+    {
+      "id": "counter",
+      "rtsp_url": "rtsp://localhost:8554/counter",
+      "reference_frame": "configs/reference/counter.jpg",
+      "imgsz": 1280,
+      "zones": [
+        {
+          "name": "desk",
+          "polygon": [
+            [2, 595],
+            [4, 7],
+            [557, 5],
+            [584, 381],
+            [1151, 393],
+            [1182, 633]
+          ],
+          "watch": ["person"],
+          "grace_seconds": 1.5,
+          "handover_seconds": 5.0,
+          "handover_px": 100,
+          "anchor": "centre",
+          "min_width": 160,
+          "min_height": 250,
+          "max_dwell_seconds": 180.0,
+          "facing_camera": true
+        }
+      ],
+      "rules": [
+        {
+          "id": "R5",
+          "type": "crowd",
+          "zone": "desk",
+          "watch": ["person"],
+          "limit": 2,
+          "seconds": 30,
+          "clear_seconds": 60,
+          "clear_id": "R6",
+          "text": "Counter: queue of {count}",
+          "clear_text": "Counter: queue is down to {count}"
+        }
+      ]
+    },
+    {
+      "id": "waiting",
+      "rtsp_url": "rtsp://localhost:8554/waiting",
+      "reference_frame": "configs/reference/waiting.jpg",
+      "zones": [
+        {
+          "name": "seating",
+          "polygon": [
+            [1907, 1071],
+            [419, 1057],
+            [443, 611],
+            [380, 378],
+            [921, 201],
+            [1916, 392]
+          ],
+          "watch": ["person"],
+          "grace_seconds": 1.5,
+          "handover_seconds": 5.0,
+          "handover_px": 100
+        }
+      ],
+      "rules": [
+        {
+          "id": "R7",
+          "type": "crowd",
+          "zone": "seating",
+          "watch": ["person"],
+          "limit": 6,
+          "seconds": 30,
+          "clear_seconds": 60,
+          "clear_id": "R8",
+          "text": "Waiting room: {count} people, over the limit",
+          "clear_text": "Waiting room: back to normal ({count} people)"
+        }
+      ]
+    }
+  ]
+}

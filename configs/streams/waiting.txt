@@ -1,0 +1,2 @@
+# Camera "waiting" (brief, section 2).
+file '../../data/samples/2018-03-07.16-50-00.16-55-00.bus.G331.r13.avi'

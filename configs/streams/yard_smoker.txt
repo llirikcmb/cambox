@@ -1,0 +1,3 @@
+# Negative test for "yard": staff member smoking in the niche, camera angle
+# slightly different from the pilot clips (brief, section 2 and 9).
+file '../../data/samples/2018-03-07.16-50-07.16-55-07.hospital.G301.r13.avi'

@@ -1,20 +1,26 @@
 [project]
 name = "cambox"
 version = "0.1.0"
-description = "Add your description here"
+description = "Turns existing RTSP cameras into zone-based alerts with short clips in Telegram"
 readme = "README.md"
 authors = [
     { name = "Kirill Kolmakov", email = "llirikcmb@gmail.com" }
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "lap>=0.5.14",
+    "onnx>=1.23.2",
+    "onnxslim>=0.1.99",
     "pydantic>=2.14.4",
+    "python-dotenv>=1.2.4",
+    "requests>=2.34.2",
     "supervision>=0.32.3",
+    "tensorrt-cu13>=10,<11",
     "ultralytics>=8.4.220",
 ]
 
 [project.scripts]
-cambox = "cambox:main"
+cambox = "cambox.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.12.23,<0.13.0"]
@@ -22,6 +28,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "matplotlib>=3.11.2",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
