@@ -79,19 +79,18 @@ fi
 # above the cash desk behind the barista (video 6), 43:30-51:20 of the
 # recording: four queues in a row and, at the end, customers at the counter
 # with a seated group right behind them. The dataset is published as JPEG
-# frames at about 5 fps; data/samples/cafe_vid6.mp4 is those frames joined
-# into one file (see scripts/get_samples.sh), so this stream runs at 5 fps
-# too. Re-encoded because the cut points are inside a GOP.
-src=data/samples/cafe_vid6.mp4
+# frames at about 5 fps; scripts/get_cafe.py fetches those of the segment
+# and joins them into data/samples/cafe_vid6_4330-5120.mp4, so this stream
+# runs at 5 fps too. Remuxed, not re-encoded: the file is already the cut.
+src=data/samples/cafe_vid6_4330-5120.mp4
 out=data/streams/counter.mkv
 if [ ! -s "$src" ]; then
-    echo "skip  $out ($src is missing, see scripts/get_samples.sh)"
+    echo "skip  $out ($src is missing, run scripts/get_samples.sh)"
 elif [ -s "$out" ] && [ "$out" -nt "$src" ] && [ "$out" -nt "$0" ]; then
     echo "skip  $out (up to date)"
 else
     echo "build $out"
-    # shellcheck disable=SC2086
-    ffmpeg -hide_banner -loglevel error -nostdin -ss 2610 -t 470 -i "$src" $enc -y "$out"
+    ffmpeg -hide_banner -loglevel error -nostdin -i "$src" -c copy -y "$out"
 fi
 
 # The waiting room under a second name, served on demand so that a live run

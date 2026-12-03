@@ -22,13 +22,17 @@ TensorRT engines exist when `detector.tensorrt` is on.
 `tools/soak_report.py` turns the CSV and the SQLite history into a summary
 and a chart.
 
-The CSV says whether memory grows; to see what grows the child is started
-with `cambox run --mem-log data/soak/<start>.mem.jsonl`, which records every
-30 min (and on `kill -USR1 <pid>`) the kernel's view of the memory, glibc
-malloc's view and Python's (tracemalloc), see `cambox/memprof.py`;
-`tools/mem_report.py` prints the comparison. `MALLOC_*` variables in the
-environment (for example `MALLOC_ARENA_MAX=2 make soak`) reach cambox and
-are noted in the records, so allocator experiments stay attributable.
+The CSV says whether memory grows; to see what grows, run with `--mem-log`
+and the child is started with `cambox run --mem-log data/soak/<start>.mem.jsonl`,
+which records every 30 min (and on `kill -USR1 <pid>`) the kernel's view of
+the memory, glibc malloc's view and Python's (tracemalloc), see
+`cambox/memprof.py`; `tools/mem_report.py` prints the comparison. Each
+record stalls the cameras for a few seconds (tracemalloc walks the heap
+under the GIL), which shows as a dip in the fps chart, so it is off by
+default and meant for a run that investigates a growth the CSV has shown.
+`MALLOC_*` variables in the environment (for example
+`MALLOC_ARENA_MAX=2 make soak`) reach cambox and are noted in the records,
+so allocator experiments stay attributable.
 """
 
 from __future__ import annotations
@@ -151,9 +155,10 @@ def main() -> int:
         help="interval of the memory breakdown records, s (default: %(default)s)",
     )
     ap.add_argument(
-        "--no-mem-log",
+        "--mem-log",
         action="store_true",
-        help="do not pass --mem-log to cambox (no tracemalloc overhead)",
+        help="also record the memory breakdown (cambox run --mem-log); "
+        "each record stalls the cameras for a few seconds",
     )
     ap.add_argument(
         "cambox_args", nargs="*", help="extra arguments for `cambox run` (after --)"
@@ -170,13 +175,13 @@ def main() -> int:
     mem_path = args.out / f"{stamp}.mem.jsonl"
     deadline = time.monotonic() + args.hours * 3600
     cmd = [str(ROOT / ".venv/bin/cambox"), "run", "--site", args.site]
-    if not args.no_mem_log:
+    if args.mem_log:
         cmd += ["--mem-log", str(mem_path), "--mem-every", str(args.mem_every)]
     cmd += args.cambox_args
     malloc_env = {k: v for k, v in os.environ.items() if k.startswith("MALLOC_")}
     print(
         f"soak for {args.hours:g} h: {' '.join(cmd)}\n  samples -> {csv_path}\n  log     -> {log_path}"
-        + (f"\n  memory  -> {mem_path}" if not args.no_mem_log else "")
+        + (f"\n  memory  -> {mem_path}" if args.mem_log else "")
         + (f"\n  env       {malloc_env}" if malloc_env else "")
     )
 

@@ -12,12 +12,20 @@ restarts (from the .events file next to the CSV and
 from the `runs` table), per-camera processing rate and offline minutes from
 the SQLite samples, alerts and clips written. Draws RSS, GPU memory and
 per-camera fps over time into a PNG for docs/performance.md.
+
+A memory snapshot (`--mem-log`, the .mem.jsonl next to the CSV) holds the
+GIL for a few seconds while tracemalloc walks the heap, and the cameras
+behind it lose frames for that minute and catch up in the next. In the
+chart's fps and CPU panels those two minutes per snapshot are replaced by
+the median of the five minutes before, which is what a run without the
+memory log shows; the printed numbers keep every sample.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import json
 import sqlite3
 import statistics
 import sys
@@ -94,6 +102,16 @@ def main() -> int:
             f"slope{note} {slope:+.1f} {unit}/h"
         )
     cpu, gpu = series("cpu_pct"), series("gpu_util")
+    # Minutes stalled by a memory snapshot, filled in the chart's fps and
+    # CPU panels from the minutes before them (see the module docstring).
+    stalled: set[datetime] = set()
+    memlog = args.csv.with_suffix(".mem.jsonl")
+    if memlog.exists():
+        for line in memlog.read_text().splitlines():
+            when = datetime.fromisoformat(json.loads(line)["time"])
+            minute = when.replace(second=0, microsecond=0)
+            if when > start:
+                stalled |= {minute, minute + timedelta(minutes=1)}
     out.append(
         f"CPU: mean {statistics.mean(cpu):.0f} %, max {max(cpu):.0f} %; GPU utilisation: mean {statistics.mean(gpu):.0f} %, max {max(gpu):.0f} %"
     )
@@ -140,24 +158,41 @@ def main() -> int:
 
     fig, axes = plt.subplots(3, 1, figsize=(10, 8), sharex=True)
     hours_axis = [x / 3600 for x in t]
+
+    def minute(ts: datetime) -> datetime:
+        return ts.replace(second=0, microsecond=0)
+
+    def filled(stamps: list[datetime], vals: list[float]) -> list[float]:
+        out = list(vals)
+        for i, ts in enumerate(stamps):
+            if minute(ts) in stalled:
+                before = [
+                    v for s_, v in zip(stamps[:i], out[:i]) if minute(s_) not in stalled
+                ][-5:]
+                if before:
+                    out[i] = statistics.median(before)
+        return out
+
+    stamps = [datetime.fromisoformat(r["time"]) for r in rows]
     if has_anon:
         axes[0].plot(hours_axis, held, label="anonymous memory + swap, MiB")
     axes[0].plot(hours_axis, series("rss_mib"), label="process RSS, MiB")
     axes[0].plot(hours_axis, series("gpu_mib"), label="GPU memory, MiB")
     axes[0].set_ylabel("MiB")
     axes[0].legend(loc="upper left")
-    axes[1].plot(hours_axis, cpu, label="CPU %")
-    axes[1].plot(hours_axis, gpu, label="GPU util %")
+    axes[1].plot(hours_axis, filled(stamps, cpu), label="CPU %, of one core")
+    axes[1].plot(hours_axis, filled(stamps, gpu), label="GPU util %")
     axes[1].set_ylabel("%")
     axes[1].legend(loc="upper left")
     for cam, pts in sorted(fps_by_cam.items()):
         xs = [(ts - start).total_seconds() / 3600 for ts, _ in pts]
-        axes[2].plot(xs, [v for _, v in pts], label=cam)
+        ys = filled([ts for ts, _ in pts], [v for _, v in pts])
+        axes[2].plot(xs, ys, label=cam)
     axes[2].set_ylabel("fps")
     axes[2].set_xlabel("hours")
     axes[2].set_ylim(bottom=0)
     axes[0].set_ylim(bottom=0)
-    axes[1].set_ylim(0, 100)
+    axes[1].set_ylim(0, max(100, 10 * (max(cpu) // 10 + 2)))
     if fps_by_cam:
         axes[2].legend(loc="lower left", ncol=4)
     fig.suptitle(f"cambox soak, {start:%Y-%m-%d %H:%M}, {hours:.1f} h")

@@ -11,10 +11,10 @@ $(MEDIAMTX): scripts/get_mediamtx.sh
 
 mediamtx: $(MEDIAMTX) ## download the pinned MediaMTX release into .tools/
 
-samples: ## download the seven MEVA clips the stand uses (about 1 GB) into data/samples/
+samples: ## download the footage the stand uses (MEVA clips and the Café counter segment, about 2 GB) into data/samples/
 	scripts/get_samples.sh
 
-streams-build: samples ## remux the MEVA clips into loopable data/streams/*.mkv
+streams-build: samples ## remux the sample clips into loopable data/streams/*.mkv
 	scripts/build_streams.sh
 
 streams: $(MEDIAMTX) streams-build ## run the RTSP camera emulator on :8554 (Ctrl+C stops it)
@@ -34,8 +34,9 @@ bench: ## detector benchmark, PyTorch vs TensorRT, prints a Markdown table
 	uv run tools/bench.py
 
 HOURS ?= 12
-soak: ## run the box for $(HOURS) h, sampling memory, CPU and GPU every minute into data/soak/
-	uv run tools/soak.py --hours $(HOURS) -- --no-telegram
+SOAK_ARGS ?=
+soak: ## run the box for $(HOURS) h, sampling memory, CPU and GPU every minute into data/soak/ (SOAK_ARGS=--mem-log adds the memory breakdown)
+	uv run tools/soak.py --hours $(HOURS) $(SOAK_ARGS) -- --no-telegram
 
 MINUTES ?= 15
 latency: ## send looped yard arrivals to Telegram for $(MINUTES) min, print alert-to-message times

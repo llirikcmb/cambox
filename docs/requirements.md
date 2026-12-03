@@ -2,22 +2,26 @@
 
 > This is a fictional brief written in the style of real small-business
 > requests for CCTV analytics. The site, the client and the thresholds are
-> invented; the footage is real and comes from the public
-> [MEVA dataset](https://mevadata.org) (CC BY 4.0). The brief is the single
-> source of truth for zones, rules and acceptance tests in this repository.
+> invented; the footage is real: three cameras come from the public
+> [MEVA dataset](https://mevadata.org) (CC BY 4.0), the canteen counter
+> from the [Café dataset](https://dk-kim.github.io/CAFE) (Kim et al., ECCV
+> 2024). The brief is the single source of truth for zones, rules and
+> acceptance tests in this repository.
 
 ## 1. Who we are and what we need
 
 Oakfield Campus is a small training campus: a few office buildings, a
-workshop with a service yard, a parking lot and a visitor waiting room.
-We have about 30 IP cameras (RTSP, 1080p) recorded by an NVR and one security
-officer per shift. Nobody watches 30 live tiles, so incidents are found the
-next day, if at all.
+workshop with a service yard, a parking lot, a canteen and a visitor
+waiting room. We have about 30 IP cameras (RTSP, 1080p) recorded by an NVR
+and one security officer per shift. Nobody watches 30 live tiles, so
+incidents are found the next day, if at all.
 
 We want a box in the server room that watches a handful of cameras and sends
 a short video clip to our Telegram group when something that matters happens.
-We do not want a new NVR, a cloud subscription or a web dashboard. We want
-fewer, better alerts.
+We also want a few numbers we do not have today: how many vehicles use the
+lot, how long the queue at the canteen counter gets at lunch and how long
+people stand in it, how full the waiting room is. We do not want a new NVR,
+a cloud subscription or a web dashboard. We want fewer, better alerts.
 
 Constraints we care about:
 
@@ -32,15 +36,15 @@ Constraints we care about:
 
 ## 2. Cameras in scope
 
-Four cameras for the pilot. Names are ours; the clip column tells which MEVA
-recording stands in for each camera during development.
+Four cameras for the pilot. Names are ours; the last column tells which
+public recording stands in for each camera during development.
 
-| Camera id | Location | View | Stand-in footage (MEVA) |
+| Camera id | Location | View | Stand-in footage |
 |---|---|---|---|
-| `yard` | Workshop service yard | Top-down on two garage doors, a loading apron in front of them, a staff door in a niche to the right, a road along the bottom of the frame | `2018-03-05.10-25-00.10-30-00.hospital.G301`, `2018-03-05.10-30-00.10-35-00.hospital.G301` |
-| `parking` | Main parking lot | Wide view across two rows of parked cars; the shared access road runs along the top of the frame behind the far row | `2018-03-07.16-50-06.16-55-06.school.G424` |
-| `entrance` | Building A main entrance | Looking down on the entrance door, the wheelchair ramp and the path leading away from it; a bare tree in the foreground | `2018-03-07.16-50-06.16-55-06.school.G300` |
-| `waiting` | Visitor waiting room | Indoor, ceiling corner view of benches and the entrance door | `2018-03-07.16-50-00.16-55-00.bus.G331` |
+| `yard` | Workshop service yard | Top-down on two garage doors, a loading apron in front of them, a staff door in a niche to the right, a road along the bottom of the frame | MEVA `2018-03-05.10-25-00.10-30-00.hospital.G301`, `2018-03-05.10-30-00.10-35-00.hospital.G301` |
+| `parking` | Main parking lot | Wide view across two rows of parked cars; the shared access road runs along the top of the frame behind the far row | MEVA `2018-03-07.16-50-06.16-55-06.school.G424` |
+| `counter` | Canteen, service counter | Mounted above the cash desk behind the staff, looking over their shoulder at the customers in front of the counter; the tables of the room start right behind them and fill the rest of the frame | Café place B, video 6, 43:30 to 51:20 (`cafe_vid6_4330-5120`, 5 fps, fetched by `scripts/get_cafe.py`) |
+| `waiting` | Visitor waiting room | Indoor, ceiling corner view of benches and the entrance door | MEVA `2018-03-07.16-50-00.16-55-00.bus.G331` |
 
 Extra footage kept for negative tests (same cameras, other days):
 
@@ -78,16 +82,18 @@ says what each zone means so that whoever redraws it knows the intent.
   vehicles enter.
 - **Zone `rows`**: the two rows of parked cars and the lane between them.
 
-### `entrance`
+### `counter`
 
-- **Zone `ramp`**: the landing in front of the door plus the ramp, down to
-  where the path meets the lawn.
-- **Line `door`**: across the landing near its right edge, just before the
-  steps. The door itself is hidden under the canopy and people stepping out
-  from under it are only half visible, so the line sits where they are in
-  full view; it stays off the steps because the tree branches there would
-  hide it in summer. Forward direction is "in", towards the door; crossings
-  the other way are "out".
+- **Zone `desk`**: the strip in front of the counter where customers stand
+  to order and wait, from the left edge of the frame (the tail of a long
+  queue goes there) to the till, and in depth from the counter to the
+  first row of tables. The camera looks over the staff's shoulder, so the
+  counter hides everyone's feet: the zone counts a person by the centre of
+  their box, not the feet, ignores boxes too small to be at the counter's
+  distance (the tables behind), ignores anyone who has been inside for
+  longer than a customer ever is (3 min) and counts only people facing the
+  camera, which leaves out the staff and the guests seated with their back
+  to the queue. The staff behind the counter are never counted.
 
 ### `waiting`
 
@@ -194,6 +200,8 @@ and so that we can export the history later.
   more than 4 GB of GPU memory.
 - Four 1080p streams at 25 to 30 FPS in. Each stream is processed at 10 FPS
   or better after decoding; dropping frames is fine, falling behind is not.
+  (The counter's stand-in footage is 5 FPS, so on the stand that camera
+  runs at 5.)
 - From the moment a rule fires to the Telegram message: under 10 s on a
   normal connection.
 - 12 hours of continuous operation on four streams with no growth in memory
@@ -216,7 +224,7 @@ events the pilot must produce, and the ones it must not.
 | `yard`, `2018-03-05.10-30-00` | nothing after the door closes at about 00:50 | no alerts for the whole remaining 4 min |
 | `yard`, `2018-03-07.16-50-07` | "view changed" health alert at the second check (00:30; the scene is shifted by about 230 px against the reference); rules paused for the whole clip | no R1 for the person in the door niche |
 | `parking`, `2018-03-07.16-50-06` | R3 counts 3 vehicles in (about 01:29, 01:33, 04:17) and 1 out (about 00:35); R4 fires if any person stays in `rows` longer than the threshold (measured stays: 36 s at 00:54, 25 s at 01:26, 24 s at 02:20, 24 s at 00:12) | no R3 counts for the staff standing on the driveway or for a car stopping and jittering on the line; no R4 for people walking straight through |
-| `entrance`, `2018-03-07.16-50-06` | R6 counts the crowd that leaves in the first 20 s (17 people, walking out in a dense stream; the pilot counts 18, one track split in two) and one more person out at about 03:00 | no R5: nobody stays 90 s; no alerts from the tree branches in the empty 3 min |
+| `counter`, Café video 6 from 43:30 | R5 fires at about 03:55 when four people stand at the counter for 30 s; R6 at about 05:16 once the counter has been empty for 60 s; R5 again at about 07:29 with three people at the counter and a group seated at the table right behind them | the staff behind the counter never count; the seated guests behind the queue never count; no second R5 while the same queue keeps standing |
 | `waiting`, `2018-03-07.16-50-00` | R7 fires once at about 03:58 when the headcount in `seating` stays above 6 (the room has 6 to 10 people, most of the time 6 or 7; from about 03:30 on 8 or more); no R8 before the clip ends | R7 must not flap: at most one R7/R8 pair per 5 min clip |
 
 Health checks on the stand:

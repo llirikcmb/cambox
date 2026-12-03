@@ -1,10 +1,12 @@
 #!/usr/bin/env sh
-# Download the MEVA clips the stand is built on into data/samples/.
+# Download the footage the stand is built on into data/samples/.
 #
 # MEVA (https://mevadata.org, CC BY 4.0) publishes its footage in a public
-# S3 bucket; the seven 5-minute clips referenced by configs/streams/*.txt
+# S3 bucket; the six 5-minute clips referenced by configs/streams/*.txt
 # are about 1 GB together. Files that are already there with the full size
-# are skipped, a partial download is resumed.
+# are skipped, a partial download is resumed. The counter camera comes from
+# the Café dataset and is fetched by scripts/get_cafe.py (1.1 GB of frames
+# from the dataset's own archive, joined into one 540 MB file).
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -28,15 +30,5 @@ for clip in $clips; do
     echo "get   $clip ($((size / 1048576)) MB)"
     curl -sSfL -C - -o "$out" "$url"
 done
+python3 scripts/get_cafe.py "$DEST"
 echo "samples in $DEST"
-
-# Camera "counter" comes from another dataset: Cafe (POSTECH, Kim et al.,
-# ECCV 2024, https://dk-kim.github.io/CAFE), video 6, the camera above the
-# cash desk. It is published as a 133 GB archive of JPEG frames, not as
-# clips, so it is not fetched here: the frames of video 6 were joined into
-# $DEST/cafe_vid6.mp4 (1080p, 5 fps, 58 min, 2.2 GB) once and the file is
-# kept outside the repository. Licence terms are being clarified with the
-# authors (docs/requirements.md, section 2).
-if [ ! -s "$DEST/cafe_vid6.mp4" ]; then
-    echo "note  $DEST/cafe_vid6.mp4 (camera counter) is not here, see the comment at the end of $0"
-fi

@@ -80,7 +80,7 @@ stand:
 
 | target | what it does |
 |---|---|
-| `make samples` | download the seven MEVA clips (about 1 GB) into `data/samples/` |
+| `make samples` | download the footage into `data/samples/`: the MEVA clips (about 1 GB) and the counter segment from the Café archive (1.1 GB of frames, joined into one 540 MB file by `scripts/get_cafe.py`) |
 | `make streams` | download MediaMTX, build the stand videos, serve the cameras on `rtsp://localhost:8554` |
 | `make debug` | run on all cameras with the annotated video at `http://localhost:8889/debug/<camera>` |
 | `make replay CAM=yard CLIP=yard_wait` | one clip through the pipeline, faster than real time |
@@ -91,8 +91,8 @@ stand:
 
 ## The stand
 
-MediaMTX plays the MEVA clips in a loop and publishes them as RTSP, so
-cambox sees ordinary cameras: `yard`, `parking`, `entrance`, `waiting`
+MediaMTX plays the stand-in clips in a loop and publishes them as RTSP,
+so cambox sees ordinary cameras: `yard`, `parking`, `counter`, `waiting`
 always on, plus `yard_smoker`, `yard_wait`, `parking_group`, `yard_burst`
 and `waiting_demo` on demand for the negative tests, the measurements and
 demos (an on-demand stream starts from 0:00 when the first reader connects,
