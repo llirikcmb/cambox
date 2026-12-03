@@ -56,12 +56,15 @@ line's direction, Enter saves. Points are stored in full-frame pixels.
 
 ## History and the daily summary
 
-Crossings, stays, alerts, health events and a per-minute sample of each
-camera's processing rate go to a SQLite file (`db`, default
-`data/cambox.db`, WAL mode). At `report.at` (07:00) local time the box
-sends one message with yesterday's numbers: vehicles and people in and out
-per line, alerts per rule and camera, running time, average fps and offline
-minutes per camera, and the disk used by clips. A summary missed while the
+Crossings, stays, alerts, health events, a per-minute sample of each
+camera's processing rate and the per-minute peak and mean headcount of
+every zone go to a SQLite file (`db`, default `data/cambox.db`, WAL mode).
+At `report.at` (07:00) local time the box sends one message with
+yesterday's numbers: vehicles in and out per line; for the counter and the
+waiting room the minutes over the limit, the peak, and how many people
+stayed and for how long (median and longest); alerts per rule and camera;
+running time, average fps and offline minutes per camera; and the disk
+used by clips. A summary missed while the
 box was down is sent when it comes back, never twice; a day with no samples
 is skipped. History is kept for `report.keep_days` (365) and the per-minute
 samples for `report.keep_samples_days` (90); older rows are deleted at

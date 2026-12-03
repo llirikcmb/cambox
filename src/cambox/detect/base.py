@@ -1,9 +1,11 @@
 """The detector and tracker contract, independent of any ML framework.
 
 The pipeline talks to a detector through three things: `detect(frame, imgsz)
--> Detections`, the class-id to name map `names` and `warmup()`; and to a
-tracker through `update(detections) -> list[Track]`. Both are `Protocol`s, so
-an implementation only needs the right methods, no base class. Labels are
+-> Detections`, the class-id to name map `names` and `warmup()`; to a
+tracker through `update(detections) -> list[Track]`; and, for zones with
+`facing_camera`, to a face scorer through `score(frame, tracks, imgsz)`.
+All three are `Protocol`s, so an implementation only needs the right
+methods, no base class. Labels are
 COCO names ("person", "car", ...), because the rules and `kind_of` are
 written against them; a detector trained on other classes must map its
 labels to COCO names in `names`.

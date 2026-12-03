@@ -1,8 +1,9 @@
 """Local history in SQLite (brief, section 7).
 
 Everything the daily summary needs is written here as it happens:
-crossings, finished stays, alerts and one sample per camera per minute with
-the measured processing rate (0 while a camera delivers no frames). The
+crossings, finished stays, alerts, one sample per camera per minute with
+the measured processing rate (0 while a camera delivers no frames) and one
+row per zone per minute with the peak and mean smoothed headcount. The
 summary for any day can then be rebuilt with `cambox summary`, and the
 history can be exported with any SQLite tool.
 

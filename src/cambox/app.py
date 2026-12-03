@@ -1,8 +1,9 @@
 """The processing pipeline and the two ways to drive it.
 
 `Pipeline` holds everything that happens to one camera's frames: detect
-(one shared detector), track (one tracker per camera), zone occupancy and line
-crossings, event logging and the debug picture. It knows nothing about where
+(one shared detector), track (one tracker per camera), the face scorer for
+zones that count only people facing the camera, zone occupancy and line
+crossings, headcounts, event logging and the debug picture. It knows nothing about where
 frames come from or what time it is; every call gets the frame and the
 pipeline clock `t`.
 

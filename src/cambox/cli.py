@@ -1,4 +1,4 @@
-"""Command line entry point: `cambox check`, `cambox run`, `cambox replay`."""
+"""Command line entry point: `cambox check | run | replay | export | summary`."""
 
 from __future__ import annotations
 

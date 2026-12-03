@@ -3,8 +3,8 @@
 Everything here was measured on the development stand: a laptop with an
 RTX 3050 4 GB, four 1080p streams from the RTSP emulator at 10 fps
 processing each (5 for the counter, whose footage is 5 fps), YOLO11n,
-TensorRT 10.16. The commands that produced the
-numbers are given with each table.
+TensorRT 10.16. The commands that produced the numbers are given with each
+table.
 
 ## Acceptance
 
@@ -18,7 +18,7 @@ from unplugging a stream on the stand:
 | yard, `yard_wait` (a 3 min pause built into the clip) | R1 at 03:41, R2 once at 06:51 | R1 at 03:41, R2 at 06:51, no second R1 or R2 |
 | yard, camera re-aimed, staff member smoking in the door niche for 2 min | "view changed" at the second check (00:30), rules paused, no R1 for the smoker | view changed at 00:30 (230 px shift, 300 agreeing points), no alert |
 | parking | 3 vehicles in, 1 out; R4 only if someone stays 45 s between the cars | 3 in, 1 out; longest stays 36, 25, 24, 24 s, no R4 |
-| counter | R5 at about 03:55 when four people stand at the counter for 30 s; R6 at about 05:16 once the counter has been empty for 60 s; R5 again at about 07:29 with three at the counter and a group seated at the table right behind them | R5 at 03:54.6 "queue of 4", R6 at 05:15.6, R5 at 07:28.8 "queue of 3"; the barista and the seated guests never count; on the 78 frames of the segment that the dataset labels, the count matches the labels on 64 and is off by one on the rest (mean error 0.31) |
+| counter | R5 at about 03:55 when four people stand at the counter for 30 s; R6 at about 05:16 once the counter has been empty for 60 s; R5 again at about 07:29 with three at the counter and a group seated at the table right behind them | R5 at 03:54.6 "queue of 4", R6 at 05:15.6, R5 at 07:28.8 "queue of 3"; the barista and the seated guests never count; on the 78 frames of the segment that the dataset labels, the count matches the labels on 64; mean error over all 78 is 0.31 people |
 | waiting room | R7 once at about 03:58 when the headcount stays above 6; no R8 before the clip ends | R7 at 03:58 with 8 people, no R8 |
 | any camera unplugged | "offline" after 60 s, "back online" when frames return | offline reported after 63 s with the time of the last frame, back online 3 s after resume |
 | process restarted | one message with the previous run's uptime | sent at start from the `runs` table |

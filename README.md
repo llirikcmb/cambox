@@ -1,14 +1,7 @@
 # cambox
 
-Video analytics for the CCTV you already have. cambox takes the RTSP
-streams of your IP cameras or NVR and turns them into the few alerts that
-matter: someone in a closed yard, a vehicle blocking a gate, a person
-loitering between parked cars, a queue building up at the counter, a
-waiting room over capacity. Each alert is a 5-second clip in your Telegram
-group. People and vehicle counts, queue lengths and waiting times go into a
-daily summary. No new cameras, no cloud, no dashboard: one small GPU box in
-the server room, built against a written client brief and measured against
-it.
+A worked case in CCTV analytics: one client's brief for four cameras,
+solved end to end and measured against it.
 
 <p align="center"><img src="docs/img/telegram_r7.gif" width="300" alt="A Telegram group on a phone: the clip for rule R7 arrives, waiting room over the limit"></p>
 
@@ -17,31 +10,64 @@ limit" arrives in the group as a 5 s clip with the zone and the people
 drawn on it, about 4 s after the rule fired.*
 
 
-## What it does
+## The task
 
-- **Works on your cameras.** Any camera or NVR that gives an RTSP stream
-  (every ONVIF camera does). Four 1080p streams per box, video never
-  leaves the building except as the alert clips.
-- **Intrusion, loitering, queue and occupancy.** Draw the zones once on a
-  still from the camera. Rules are "someone entered", "stayed longer than",
-  "more than N people for longer than"; a line across a door or a driveway
-  counts people and vehicles in and out. One alert per incident, never per
-  frame. [docs/alerts.md](docs/alerts.md)
-- **A clip, not a screenshot.** 5 s at 720p with the zone and the person or
-  vehicle marked. Alerts queue up while Telegram is unreachable and collapse
-  into one summary when too many pile up.
-- **Camera tamper and offline watchdog.** A camera that stops sending frames
-  is reported after 60 s; a camera that was knocked, turned or covered is
-  reported with a before-and-after picture and its rules are paused until
-  the view is back. Weather, light and season do not trigger it.
-  [docs/health.md](docs/health.md)
-- **Daily report.** Vehicles in and out, minutes with a queue, the longest
-  queue, how long people stood at the counter, alerts per camera, offline
-  minutes, uptime. Kept in a local SQLite history.
-  [docs/operations.md](docs/operations.md)
-- **A small GPU is enough.** YOLO11n + ByteTrack as TensorRT FP16 engines
-  built on the box: four cameras take 10 % of an RTX 3050 Laptop.
+Oakfield Campus is a small training campus with about 30 IP cameras on an
+NVR and one security officer per shift. Nobody watches 30 live tiles, so
+incidents are found the next day. They asked for a box in the server room
+that watches four of the cameras and sends a short clip to their Telegram
+group when something that matters happens:
+
+- the workshop yard: a person or vehicle at the garage doors, and a vehicle
+  that waits at the gate for more than 3 minutes;
+- the parking lot: a person loitering between the cars for 45 seconds, and a
+  count of vehicles in and out for the day;
+- the canteen counter: a queue of three or more for 30 seconds, and how
+  long people stand in it;
+- the waiting room: more than six people for 30 seconds, and the all-clear.
+
+The cameras stay where they are, video stays in the building except as the
+alert clips, there is one alert per incident, a daily summary with the
+counts, a warning when a camera goes offline or gets moved, and 12 hours
+of continuous work on a small GPU without a restart. The full brief with
+the zones, thresholds and the acceptance tests the solution is checked
+against: [docs/requirements.md](docs/requirements.md). The site and the
+client are invented; the footage is real public CCTV.
+
+
+## What the solution does well
+
+- **Runs on the existing cameras.** Any camera or NVR with an RTSP stream;
+  four 1080p streams take 10 % of an RTX 3050 Laptop with YOLO11n and
+  ByteTrack as TensorRT engines built on the box.
   [docs/performance.md](docs/performance.md)
+- **Short clips in the messenger.** Every alert is a 5 s clip at 720p with
+  a caption: which camera, which rule, what time, and the zone and the
+  person or vehicle marked on the video, so the officer sees at once where
+  it happened and what. Alerts queue up while Telegram is unreachable and
+  collapse into one summary when too many pile up.
+  [docs/alerts.md](docs/alerts.md)
+- **Zones and thresholds in one file.** Drawn once with an editor on a
+  still from the camera; changing them is editing `site.json` and
+  restarting. One alert per incident, however long it lasts, with a
+  release time, a cooldown and a 3 s median for headcounts.
+- **Counts the queue from an awkward viewpoint.** The counter camera looks
+  over the staff's shoulder and hides everyone's feet, so the queue zone
+  judges people by the box centre, their size, their time at the counter
+  and whether they face the camera (a pose model), which leaves out the
+  staff and the guests seated behind the queue.
+- **Camera tamper and offline watchdog.** A camera that stops sending
+  frames is reported after 60 s; a camera that was knocked, turned or
+  covered is reported with a before-and-after picture and its rules are
+  paused until the view is back. Weather, light and season do not trigger
+  it. [docs/health.md](docs/health.md)
+- **Daily report from a local history.** Vehicles in and out, minutes with
+  a queue, the longest queue, how long people stood at the counter, alerts
+  per camera, offline minutes, uptime, from SQLite with retention.
+  [docs/operations.md](docs/operations.md)
+- **Measured.** Every row of the acceptance table, alert-to-message time,
+  detector benchmarks and two 12-hour soak runs, with the commands that
+  produced the numbers.
 - **Deploys as one container.** `docker compose up -d` on a box with an
   NVIDIA GPU; Docker brings it back after a crash or a power cut, state
   lives in mounted directories. [docs/deploy.md](docs/deploy.md)
@@ -99,7 +125,7 @@ id, then `uv run cambox replay yard --file data/streams/yard_wait.mkv
 | Alert to Telegram message | median 4.2 s, p95 4.4 s over 45 alerts |
 | Detector, 1080p frame at 1280 px input | 6.3 ms TensorRT FP16, 9.4 ms PyTorch |
 | Whole box, four cameras, queue camera with the pose model | 10 % GPU, 283 MiB GPU memory, 1.1 CPU cores |
-| 12 h soak, four cameras | 0 restarts, 440 alerts, memory flat after warm-up, 10 fps throughout |
+| 12 h soak, four cameras | 0 restarts, 440 alerts, memory flat after warm-up, every camera at its full rate throughout |
 
 Details, commands and the caveats behind each number:
 [docs/performance.md](docs/performance.md).

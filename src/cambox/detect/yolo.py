@@ -4,8 +4,9 @@
 `detector.tensorrt` on, as TensorRT FP16 engines built by `cambox export`
 for each input shape in use. It is shared by the camera
 workers and guarded by a lock, because an ultralytics model is not safe to
-call from several threads at once; inference is short (about 7 ms for
-YOLO11n at 640 px on an RTX 3050), so the lock costs little. Batching all
+call from several threads at once; inference is short (a few ms for
+YOLO11n on an RTX 3050, see docs/performance.md), so the lock costs
+little. Batching all
 cameras into one call is a later optimisation.
 
 `YoloFaces` runs the YOLO11 pose model on a frame and tells, per track,
