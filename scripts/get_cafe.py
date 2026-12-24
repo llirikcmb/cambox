@@ -14,9 +14,6 @@ time, then joins them with ffmpeg into `<dest>/cafe_vid6_4330-5120.mp4`
 (1080p, 5 fps, 470 s, about 540 MB). Frames already fetched are kept
 between runs, so an interrupted download resumes; the frames are deleted
 once the video exists. Needs `curl` and `ffmpeg`.
-
-The licence terms of the dataset are being clarified with its authors;
-this repository redistributes nothing of it (docs/requirements.md).
 """
 
 from __future__ import annotations

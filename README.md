@@ -1,7 +1,10 @@
 # cambox
 
-A worked case in CCTV analytics: one client's brief for four cameras,
-solved end to end and measured against it.
+A demo of a CCTV analytics job: a client's brief for alerts from four
+live cameras, delivered end to end and measured against it. The client is
+invented, and the cameras are public CCTV recordings served as RTSP
+streams, so the whole job runs again on any Linux machine with an NVIDIA
+GPU.
 
 <p align="center"><img src="docs/img/telegram_r7.gif" width="300" alt="A Telegram group on a phone: the clip for rule R7 arrives, waiting room over the limit"></p>
 
@@ -31,8 +34,7 @@ alert clips, there is one alert per incident, a daily summary with the
 counts, a warning when a camera goes offline or gets moved, and 12 hours
 of continuous work on a small GPU without a restart. The full brief with
 the zones, thresholds and the acceptance tests the solution is checked
-against: [docs/requirements.md](docs/requirements.md). The site and the
-client are invented; the footage is real public CCTV.
+against: [docs/requirements.md](docs/requirements.md).
 
 
 ## What the solution does well
@@ -151,8 +153,7 @@ Apache-2.0); the backends are pluggable, see
 [docs/operations.md](docs/operations.md). The yard, parking and waiting
 room footage is from the [MEVA dataset](https://mevadata.org) (CC BY 4.0).
 The counter footage is an 8-minute cut from the
-[Café dataset](https://dk-kim.github.io/CAFE) (Kim et al., ECCV 2024); its
-licence terms are being confirmed with the authors, so the repository
-redistributes none of it: `make samples` fetches those 8 minutes of frames
-from the dataset's own archive and joins them on your machine
+[Café dataset](https://dk-kim.github.io/CAFE) (Kim et al., ECCV 2024),
+published openly for research; the demo images show frames of it, and
+`make samples` fetches the footage itself from the dataset's own archive
 (`scripts/get_cafe.py`). Not legal advice.
